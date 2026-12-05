@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Champions — lokal bildanalys</title><link rel="stylesheet" href="./style.css">
+<script type="module" src="./src/app.mjs"></script>
+</head>
+<body>
+<header><div class="brand"><b>C</b><span><strong>CHAMPIONS</strong><small>LOKAL BILDANALYS</small></span></div><span class="local">● Lokal session</span></header>
+<main>
+<section class="intro"><small>VIDEOINGÅNG · PROTOTYP 0.1.0</small><h1>Läs av matchbilden.</h1><p>Öppna en inspelning eller välj en kamera. Bilden bearbetas lokalt i webbläsaren.</p></section>
+<div class="grid">
+<section class="panel">
+<div class="title"><b>01</b><div><h2>Bildkälla</h2><p>Välj ett klipp eller en kamera som Windows ser.</p></div></div>
+<nav><button id="fileTab" class="tab active">Videoklipp</button><button id="cameraTab" class="tab">Kamera</button></nav>
+<div id="fileControls" class="controls"><label class="primary file">Öppna videoklipp<input id="fileInput" type="file" accept="video/*,.mp4,.mov,.webm,.m4v"></label><button id="makeFixture" class="button">Skapa syntetiskt testklipp</button><button id="togglePlayback" class="button">Pausa</button></div>
+<div id="cameraControls" class="controls hidden"><label class="muted" for="cameraSelect">Kamera</label><div class="row"><select id="cameraSelect"><option value="">Standardenhet</option></select><button id="refreshCameras" class="button">↻</button></div><div class="row"><button id="startCamera" class="primary">Starta kamera</button><button id="stopCamera" class="button" disabled>Stoppa</button></div><small class="muted">Kamerabild startar bara efter knapptryck.</small></div>
+<div id="videoStage"><video id="sourceVideo" playsinline controls muted></video><canvas id="sourceOverlay"></canvas><div id="emptyVideo"><b>Ingen bildkälla vald</b><span>Öppna klipp eller välj Kamera ovan.</span></div><label id="fixtureBadge" class="hidden">SYNTETISK FIXTURE · EJ CHAMPIONS</label></div>
+<div class="cal"><div><b>Skärmhörn</b><span id="cornerStatus">Klicka fyra hörn medurs, börja uppe till vänster. 0/4.</span></div><button id="clearCorners" class="link">Nollställ</button></div><div class="steps"><i></i><i></i><i></i><i></i></div>
+</section>
+<section class="panel">
+<div class="title"><b>02</b><div><h2>Upprätad vy</h2><p>Markera området med HP-stapeln.</p></div></div>
+<div id="rectifiedStage"><canvas id="rectified" width="640" height="360"></canvas><span id="rectifiedEmpty">Kalibrera skärmen för att visa den upprätade bilden.</span><div id="roiBox" class="hidden"></div></div>
+<div class="row between"><button id="selectRegion" class="button" disabled>Markera HP-område</button><span id="analysisSignal" class="signal">Ingen avläsning</span></div>
+<div class="measurement"><div><small>HP-INTERVALL</small><strong id="hpValue">Okänt</strong></div><span class="meter"><i id="hpMeter"></i></span><p id="hpDetail">Markera hela stapeln, inklusive tom del.</p></div>
+<hr><div class="row between"><div><b class="small">Kontrollera pixelavläsaren</b><small class="muted block">Ren, bländad, suddig och skymd stapel.</small></div><button id="runChecks" class="button">Kör pixelprov</button></div><div id="checkResults" aria-live="polite"></div>
+</section></div>
+<section class="panel log">
+<div class="title"><b>03</b><div><h2>Observationer</h2><p>Okänt eller skymt sparas med sin täckning. Det betyder inte frånvaro.</p></div></div>
+<div class="row"><button id="addObservation" class="primary" disabled>Lägg till aktuell observation</button><button id="downloadLog" class="button">Ladda ned JSONL</button><small id="logCount" class="muted push">0 poster</small></div>
+<details><summary>Lägg till observerad matchhändelse</summary><div class="event-row"><label>Händelse<select id="eventKind"><option value="move_observed">Drag observerat</option><option value="switch_observed">Byte observerat</option><option value="status_observed">Status observerad</option><option value="other_observed">Annan observerad händelse</option></select></label><label>Beskrivning<input id="eventDetail" maxlength="160" placeholder="Skriv det som syntes"></label><label>Tur, om känd<input id="turnInput" type="number" min="1" placeholder="Okänd"></label><button id="addEvent" class="button">Spara händelse</button></div></details><div id="logList"><p class="muted">Inga observationer ännu.</p></div>
+</section>
+<footer><span>All behandling sker i denna webbläsarsession.</span><a href="./STARTGUIDE.md">Svensk startguide</a></footer>
+</main></body></html>
