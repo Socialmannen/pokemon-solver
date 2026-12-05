@@ -1,0 +1,22 @@
+{
+  "name": "champions-coach",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:sim": "node node_modules/pokemon-showdown/build",
+    "import:sets": "bun run tools/import-sets.ts",
+    "make:demo": "bun run build:sim && bun run tools/create-demo.ts",
+    "validate:rockslide": "bun run build:sim && bun run tools/validate-rockslide.ts",
+    "analyze": "bun run build:sim && bun run src/cli.ts analyze",
+    "test": "bun run build:sim && bun test"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "esbuild": "^0.25.12",
+    "typescript": "^5.9.3"
+  },
+  "dependencies": {
+    "pokemon-showdown": "github:smogon/pokemon-showdown#7aa073fb2e466ad984fa24619312f87e42543a46"
+  }
+}
+

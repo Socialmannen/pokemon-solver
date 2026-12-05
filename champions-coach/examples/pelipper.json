@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "format": "[Gen 9 Champions] VGC 2026 Reg M-D",
+  "simulatorRevision": "7aa073fb2e466ad984fa24619312f87e42543a46",
+  "dataSource": { "name": "manual fixture", "period": "test fixture", "checksum": "fixture-not-statistics" },
+  "player": "p1",
+  "opponentSets": [
+    { "id": "pelipper-drizzle-fast", "species": "Pelipper", "moves": ["Hurricane", "Tailwind", "Protect", "Weather Ball"], "evs": { "hp": 4, "spa": 252, "spe": 252 }, "nature": "Timid", "ability": "Drizzle", "item": "Focus Sash", "weight": 0.5 },
+    { "id": "pelipper-drizzle-bulk", "species": "Pelipper", "moves": ["Hurricane", "Tailwind", "Protect", "Weather Ball"], "evs": { "hp": 252, "spa": 4, "spe": 252 }, "nature": "Timid", "ability": "Drizzle", "item": "Sitrus Berry", "weight": 0.4 },
+    { "id": "pelipper-keen-eye", "species": "Pelipper", "moves": ["Hurricane", "Tailwind", "Protect", "Weather Ball"], "evs": { "hp": 252, "spa": 4, "spe": 252 }, "nature": "Bold", "ability": "Keen Eye", "item": "Sitrus Berry", "weight": 0.1 }
+  ],
+  "evidence": [
+    { "kind": "ability-activated", "species": "Pelipper", "ability": "Drizzle", "context": "weather-was-clear" }
+  ],
+  "position": {
+    "p1": [{ "species": "Sample A", "hp": 50, "maxHp": 100, "alive": true, "effectiveSpeed": 120 }, { "species": "Sample B", "hp": 100, "maxHp": 100, "alive": true, "effectiveSpeed": 80 }],
+    "p2": [{ "species": "Pelipper", "hp": 20, "maxHp": 100, "alive": true, "effectiveSpeed": 100 }, { "species": "Sample D", "hp": 80, "maxHp": 100, "alive": true, "effectiveSpeed": 90 }],
+    "field": { "trickRoomTurns": 0, "tailwindTurnsP1": 0, "tailwindTurnsP2": 0 }
+  },
+  "candidateValues": [
+    { "ownPair": "protect + attack", "opponentReply": "tailwind + attack", "setId": "pelipper-drizzle-fast", "score": 12, "opponentReplyWeight": 1 },
+    { "ownPair": "attack + attack", "opponentReply": "tailwind + attack", "setId": "pelipper-drizzle-fast", "score": 8, "opponentReplyWeight": 1 },
+    { "ownPair": "protect + attack", "opponentReply": "protect + attack", "setId": "pelipper-keen-eye", "score": 18, "opponentReplyWeight": 1 },
+    { "ownPair": "attack + attack", "opponentReply": "protect + attack", "setId": "pelipper-keen-eye", "score": 15, "opponentReplyWeight": 1 }
+  ]
+}
