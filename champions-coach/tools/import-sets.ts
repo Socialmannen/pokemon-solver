@@ -45,6 +45,13 @@ for (const { set, count } of complete.values()) {
   const id = normalize(String(set.species));
   speciesTotals.set(id, (speciesTotals.get(id) ?? 0) + count);
 }
+const totalBySpecies = new Map<string, { species: string; sourceCount: number }>();
+for (const { species, count } of input.records) {
+  const id = normalize(species);
+  const existing = totalBySpecies.get(id);
+  if (existing) existing.sourceCount += count;
+  else totalBySpecies.set(id, { species, sourceCount: count });
+}
 const result = {
   format: input.format,
   dataSource: {
@@ -54,6 +61,10 @@ const result = {
     observations: input.records.reduce((sum: number, record: { count: number }) => sum + record.count, 0),
     weightBasis: input.weightBasis === 'observed-joint-counts' ? input.weightBasis : 'model-assumption',
   },
+  coverageBySpecies: [...totalBySpecies].map(([id, summary]) => ({
+    ...summary, completeCount: speciesTotals.get(id) ?? 0,
+    partialCount: summary.sourceCount - (speciesTotals.get(id) ?? 0),
+  })),
   opponentSets: [...complete.values()].map(({ set, count }) => ({
     ...set, count, weight: count / speciesTotals.get(normalize(String(set.species)))!,
   })),

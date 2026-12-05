@@ -1,0 +1,416 @@
+{
+  "version": "champions-showdown/1",
+  "revision": "7aa073fb2e466ad984fa24619312f87e42543a46",
+  "provenance": "model-hypotheses",
+  "source": {
+    "room": "battle-local-regmd-1",
+    "tab": "capture-a",
+    "capture": "local-run-001"
+  },
+  "side": "p1",
+  "own": [
+    {
+      "id": "set-1",
+      "species": "Gholdengo",
+      "usage": 19.1,
+      "setWeight": 1,
+      "ability": "Good as Gold",
+      "item": "",
+      "moves": [
+        "Thunderbolt",
+        "Protect",
+        "Shadow Ball",
+        "Make It Rain"
+      ],
+      "nature": "Hardy",
+      "evs": {
+        "hp": 32,
+        "spa": 31,
+        "spe": 3
+      },
+      "level": 50
+    },
+    {
+      "id": "set-2",
+      "species": "Incineroar",
+      "usage": 17.9,
+      "setWeight": 1,
+      "ability": "Intimidate",
+      "item": "",
+      "moves": [
+        "Throat Chop",
+        "Fake Out",
+        "Flare Blitz",
+        "Protect"
+      ],
+      "nature": "Careful",
+      "evs": {
+        "hp": 32,
+        "atk": 2,
+        "spd": 32
+      },
+      "level": 50
+    },
+    {
+      "id": "set-3",
+      "species": "Garchomp",
+      "usage": 15.7,
+      "setWeight": 1,
+      "ability": "Rough Skin",
+      "item": "",
+      "moves": [
+        "Earthquake",
+        "Dragon Claw",
+        "Protect",
+        "Rock Slide"
+      ],
+      "nature": "Jolly",
+      "evs": {
+        "atk": 32,
+        "spe": 32,
+        "hp": 2
+      },
+      "level": 50
+    },
+    {
+      "id": "set-4",
+      "species": "Raichu",
+      "usage": 14,
+      "setWeight": 1,
+      "ability": "Static",
+      "item": "",
+      "moves": [
+        "Nasty Plot",
+        "Thunderbolt",
+        "Protect",
+        "Nuzzle"
+      ],
+      "nature": "Hardy",
+      "evs": {
+        "hp": 32,
+        "spa": 32,
+        "spe": 2
+      },
+      "level": 50
+    },
+    {
+      "id": "set-6",
+      "species": "Pelipper",
+      "usage": 11.7,
+      "setWeight": 0.5,
+      "ability": "Drizzle",
+      "item": "",
+      "moves": [
+        "Weather Ball",
+        "Tailwind",
+        "Protect",
+        "Hurricane"
+      ],
+      "nature": "Hardy",
+      "evs": {
+        "hp": 2,
+        "spa": 32,
+        "spe": 32
+      },
+      "level": 50
+    },
+    {
+      "id": "set-7",
+      "species": "Salamence",
+      "usage": 6.9,
+      "setWeight": 1,
+      "ability": "Intimidate",
+      "item": "",
+      "moves": [
+        "Dragon Claw",
+        "Protect",
+        "Fly",
+        "Dragon Dance"
+      ],
+      "nature": "Hardy",
+      "evs": {
+        "hp": 32,
+        "spe": 32
+      },
+      "level": 50
+    }
+  ],
+  "hypotheses": [
+    {
+      "id": "pelipper-model-a",
+      "weight": 2,
+      "opponent": [
+        {
+          "id": "set-1",
+          "species": "Gholdengo",
+          "usage": 19.1,
+          "setWeight": 1,
+          "ability": "Good as Gold",
+          "item": "",
+          "moves": [
+            "Thunderbolt",
+            "Protect",
+            "Shadow Ball",
+            "Make It Rain"
+          ],
+          "nature": "Hardy",
+          "evs": {
+            "hp": 32,
+            "spa": 31,
+            "spe": 3
+          },
+          "level": 50
+        },
+        {
+          "id": "set-2",
+          "species": "Incineroar",
+          "usage": 17.9,
+          "setWeight": 1,
+          "ability": "Intimidate",
+          "item": "",
+          "moves": [
+            "Throat Chop",
+            "Fake Out",
+            "Flare Blitz",
+            "Protect"
+          ],
+          "nature": "Careful",
+          "evs": {
+            "hp": 32,
+            "atk": 2,
+            "spd": 32
+          },
+          "level": 50
+        },
+        {
+          "id": "set-3",
+          "species": "Garchomp",
+          "usage": 15.7,
+          "setWeight": 1,
+          "ability": "Rough Skin",
+          "item": "",
+          "moves": [
+            "Earthquake",
+            "Dragon Claw",
+            "Protect",
+            "Rock Slide"
+          ],
+          "nature": "Jolly",
+          "evs": {
+            "atk": 32,
+            "spe": 32,
+            "hp": 2
+          },
+          "level": 50
+        },
+        {
+          "id": "set-4",
+          "species": "Raichu",
+          "usage": 14,
+          "setWeight": 1,
+          "ability": "Static",
+          "item": "",
+          "moves": [
+            "Nasty Plot",
+            "Thunderbolt",
+            "Protect",
+            "Nuzzle"
+          ],
+          "nature": "Hardy",
+          "evs": {
+            "hp": 32,
+            "spa": 32,
+            "spe": 2
+          },
+          "level": 50
+        },
+        {
+          "id": "set-6",
+          "species": "Pelipper",
+          "usage": 11.7,
+          "setWeight": 0.5,
+          "ability": "Drizzle",
+          "item": "",
+          "moves": [
+            "Weather Ball",
+            "Tailwind",
+            "Protect",
+            "Hurricane"
+          ],
+          "nature": "Hardy",
+          "evs": {
+            "hp": 2,
+            "spa": 32,
+            "spe": 32
+          },
+          "level": 50
+        },
+        {
+          "id": "set-8",
+          "species": "Tyranitar",
+          "usage": 3.1,
+          "setWeight": 1,
+          "ability": "Sand Stream",
+          "item": "",
+          "moves": [
+            "Rock Slide",
+            "Protect",
+            "Heavy Slam",
+            "Crunch"
+          ],
+          "nature": "Jolly",
+          "evs": {
+            "spe": 32,
+            "atk": 32
+          },
+          "level": 50
+        }
+      ],
+      "seed": [
+        12,
+        23,
+        34,
+        45
+      ],
+      "history": []
+    },
+    {
+      "id": "pelipper-model-b",
+      "weight": 1,
+      "opponent": [
+        {
+          "id": "set-1",
+          "species": "Gholdengo",
+          "usage": 19.1,
+          "setWeight": 1,
+          "ability": "Good as Gold",
+          "item": "",
+          "moves": [
+            "Thunderbolt",
+            "Protect",
+            "Shadow Ball",
+            "Make It Rain"
+          ],
+          "nature": "Hardy",
+          "evs": {
+            "hp": 32,
+            "spa": 31,
+            "spe": 3
+          },
+          "level": 50
+        },
+        {
+          "id": "set-2",
+          "species": "Incineroar",
+          "usage": 17.9,
+          "setWeight": 1,
+          "ability": "Intimidate",
+          "item": "",
+          "moves": [
+            "Throat Chop",
+            "Fake Out",
+            "Flare Blitz",
+            "Protect"
+          ],
+          "nature": "Careful",
+          "evs": {
+            "hp": 32,
+            "atk": 2,
+            "spd": 32
+          },
+          "level": 50
+        },
+        {
+          "id": "set-3",
+          "species": "Garchomp",
+          "usage": 15.7,
+          "setWeight": 1,
+          "ability": "Rough Skin",
+          "item": "",
+          "moves": [
+            "Earthquake",
+            "Dragon Claw",
+            "Protect",
+            "Rock Slide"
+          ],
+          "nature": "Jolly",
+          "evs": {
+            "atk": 32,
+            "spe": 32,
+            "hp": 2
+          },
+          "level": 50
+        },
+        {
+          "id": "set-4",
+          "species": "Raichu",
+          "usage": 14,
+          "setWeight": 1,
+          "ability": "Static",
+          "item": "",
+          "moves": [
+            "Nasty Plot",
+            "Thunderbolt",
+            "Protect",
+            "Nuzzle"
+          ],
+          "nature": "Hardy",
+          "evs": {
+            "hp": 32,
+            "spa": 32,
+            "spe": 2
+          },
+          "level": 50
+        },
+        {
+          "id": "set-5",
+          "species": "Pelipper",
+          "usage": 11.7,
+          "setWeight": 0.5,
+          "ability": "Drizzle",
+          "item": "",
+          "moves": [
+            "Weather Ball",
+            "Tailwind",
+            "Protect",
+            "Hurricane"
+          ],
+          "nature": "Hardy",
+          "evs": {
+            "hp": 2,
+            "spa": 32,
+            "spe": 0
+          },
+          "level": 50
+        },
+        {
+          "id": "set-8",
+          "species": "Tyranitar",
+          "usage": 3.1,
+          "setWeight": 1,
+          "ability": "Sand Stream",
+          "item": "",
+          "moves": [
+            "Rock Slide",
+            "Protect",
+            "Heavy Slam",
+            "Crunch"
+          ],
+          "nature": "Jolly",
+          "evs": {
+            "spe": 32,
+            "atk": 32
+          },
+          "level": 50
+        }
+      ],
+      "seed": [
+        12,
+        23,
+        34,
+        45
+      ],
+      "history": []
+    }
+  ]
+}

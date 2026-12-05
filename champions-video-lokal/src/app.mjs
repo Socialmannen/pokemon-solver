@@ -1,3 +1,5 @@
+import { inspectChampionsHp, createHpConfirmation, hpSlots } from "./champions-hp.mjs";
+import { calibrationProblem, createImageQuality, screenEdges, buildWarp, displacedScreenEdges } from "./calibration.mjs";
 import { inspectHpPixels, createStabilityTracker } from "./hp-analysis.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -10,7 +12,32 @@ const sourceCtx = sourceCanvas.getContext("2d", { willReadFrequently: true });
 const sampleCanvas = document.createElement("canvas");
 const sampleCtx = sampleCanvas.getContext("2d", { willReadFrequently: true });
 const tracker = createStabilityTracker();
-const records = [];
+const records = [], diagnostics = [];
+const confirmations = hpSlots.map(() => createHpConfirmation());
+const imageQuality = createImageQuality();
+const isChampions = () => $("hpMode").value === "champions";
+let latestSlots = [], edgeReference = null, lastAnalyzedTime = null;
+const qualityText = {
+  corners: "Visa hela skärmen. Backa eller rikta om och markera alla fyra hörn.",
+  small: "Spelytan är liten. För mobilen närmare med alla hörn kvar i bild.",
+  angle: "Vinkeln är för sned. Flytta mobilen mer rakt framför skärmen.",
+  moved: "Skärmkanten har flyttats. Ställ mobilen stadigt och kalibrera om.",
+  edge_lost: "Skärmkanten kan inte bekräftas. Rikta om mobilen och markera hörnen på nytt.",
+  glare: "Stort ljust område i HP-panelen. Justera ljuset eller mobilens vinkel.",
+  blur: "Skärmkanten har blivit oskarp. Kontrollera fokus och håll mobilen stilla."
+};
+function resetReadings() {
+  tracker.reset();
+  confirmations.forEach(item => item.reset());
+  latest = null;
+  latestSlots = [];
+  lastAnalyzedTime = null;
+  $("addObservation").disabled = true;
+  $("hpValue").textContent = "Okänt";
+  $("hpMeter").style.width = "0%";
+  $("analysisSignal").textContent = "Ingen avläsning";
+  $("slotReadings").replaceChildren();
+}
 let sourceType = null, sourceLabel = "", stream = null, fileUrl = null;
 let fixtureUrl = null, corners = [], warp = null, roi = null, choosingRoi = false;
 let roiStart = null, latest = null, generation = 0, callbackId = null, rafId = null;
@@ -22,7 +49,7 @@ const makeId = () => crypto.randomUUID();
 
 function changeGeneration() {
   generation += 1;
-  tracker.reset();
+  resetReadings(); imageQuality.reset(); lastProcessAt = 0;
   latest = null;
   lastPresentedFrames = null;
   lastMediaTime = null;
@@ -58,46 +85,19 @@ function drawCorners() {
   ctx.stroke();
   points.forEach((point, index) => { ctx.beginPath(); ctx.arc(point.x, point.y, 5, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = "#111713"; ctx.font = "10px monospace"; ctx.fillText(String(index + 1), point.x + 8, point.y - 7); ctx.fillStyle = "#c8f169"; });
 }
-function solveLinear(matrix, values) {
-  const size = values.length;
-  const rows = matrix.map((row, i) => [...row, values[i]]);
-  for (let column = 0; column < size; column += 1) {
-    let pivot = column;
-    for (let row = column + 1; row < size; row += 1) {
-      if (Math.abs(rows[row][column]) > Math.abs(rows[pivot][column])) pivot = row;
-    }
-    if (Math.abs(rows[pivot][column]) < 1e-10) return null;
-    [rows[column], rows[pivot]] = [rows[pivot], rows[column]];
-    const divisor = rows[column][column];
-    for (let j = column; j <= size; j += 1) rows[column][j] /= divisor;
-    for (let row = 0; row < size; row += 1) {
-      if (row === column) continue;
-      const factor = rows[row][column];
-      for (let j = column; j <= size; j += 1) rows[row][j] -= factor * rows[column][j];
-    }
-  }
-  return rows.map((row) => row[size]);
-}
-
-function buildWarp(points) {
-  const width = rect.width - 1, height = rect.height - 1;
-  const targets = [[0, 0], [width, 0], [width, height], [0, height]];
-  const matrix = [], values = [];
-  points.forEach((point, index) => {
-    const [u, v] = targets[index];
-    matrix.push([u, v, 1, 0, 0, 0, -u * point.x, -v * point.x], [0, 0, 0, u, v, 1, -u * point.y, -v * point.y]);
-    values.push(point.x, point.y);
-  });
-  return solveLinear(matrix, values);
-}
-
 function updateCalibration() {
-  warp = corners.length === 4 ? buildWarp(corners) : null;
+  const problem = calibrationProblem(corners);
+  warp = problem ? null : buildWarp(corners, rect.width - 1, rect.height - 1);
+  resetReadings(); imageQuality.reset(); edgeReference = null;
+  $("cameraQuality").textContent = problem
+    ? qualityText[problem]
+    : "Hörnen är bekräftade. Väntar på en läsbar HP-panel.";
   tracker.reset();
   $("cornerStatus").textContent = corners.length === 4 ? "Fyra hörn satta." : "Klicka hörn medurs från uppe till vänster. " + corners.length + "/4.";
   document.querySelectorAll(".steps i").forEach((item, index) => item.classList.toggle("done", index < corners.length));
   $("rectifiedEmpty").classList.toggle("hidden", Boolean(warp));
-  $("selectRegion").disabled = !warp;
+  if (!warp) rectCtx.clearRect(0, 0, rect.width, rect.height);
+  $("selectRegion").disabled = !warp || isChampions();
   drawCorners();
 }
 
@@ -113,6 +113,7 @@ overlay.addEventListener("pointerdown", (event) => {
 $("clearCorners").onclick = () => { corners = []; roi = null; $("roiBox").classList.add("hidden"); updateCalibration(); };
 window.addEventListener("resize", () => { drawCorners(); drawRoi(); });
 video.addEventListener("loadedmetadata", () => { drawCorners(); $("emptyVideo").classList.add("hidden"); });
+video.addEventListener("error", () => { if (!sourceType || !video.error) return; resetReadings(); $("cameraQuality").textContent = "Videon kunde inte spelas upp. Prova en MP4-fil med H.264 eller ett WebM-klipp."; });
 function stopFrameLoop() {
   if (callbackId !== null && video.cancelVideoFrameCallback) video.cancelVideoFrameCallback(callbackId);
   if (rafId !== null) cancelAnimationFrame(rafId);
@@ -128,12 +129,12 @@ function scheduleFrame(jobGeneration) {
         ? Math.max(0, frameNumber - lastPresentedFrames - 1) : 0;
       if (Number.isFinite(frameNumber)) lastPresentedFrames = frameNumber;
       currentMediaTime = metadata.mediaTime ?? video.currentTime;
-      if (gap > 0) {
+      if (gap > 0) { resetReadings();
         missedCallbacks += gap;
         frameCoverage = "missed";
         latest = { status: "unknown", reason: "missed_callbacks", mediaTimeSeconds: currentMediaTime, presentedFrames: frameNumber };
         showUnknown("missed_callbacks");
-        if (sourceType && roi) recordMissedFrame(currentMediaTime, frameNumber, gap);
+        if (sourceType && warp) recordMissedFrame(currentMediaTime, frameNumber, gap);
       } else {
         frameCoverage = "clear";
         missedCallbacks = 0;
@@ -158,25 +159,23 @@ function startFrameLoop() {
 video.addEventListener("play", startFrameLoop);
 video.addEventListener("pause", stopFrameLoop);
 video.addEventListener("ended", stopFrameLoop);
-video.addEventListener("seeking", () => {
-  if (lastMediaTime !== null && video.currentTime < lastMediaTime - 0.01) { stopFrameLoop(); changeGeneration(); }
-});
-video.addEventListener("seeked", () => { if (!video.paused && callbackId === null && rafId === null) startFrameLoop(); });
-video.addEventListener("seeking", () => {
-  if (lastMediaTime !== null && video.currentTime < lastMediaTime - 0.01) {
-    changeGeneration();
-    if (!video.paused) startFrameLoop();
-  }
-});
+video.addEventListener("seeking", () => { stopFrameLoop(); changeGeneration(); });
 video.addEventListener("seeked", () => {
-  if (!video.paused && callbackId === null && rafId === null) startFrameLoop();
+  if (video.paused) processFrame(performance.now(), generation, video.currentTime);
+  else startFrameLoop();
 });
+$("filmedScreen").onchange = () => { edgeReference = null; imageQuality.reset(); resetReadings(); };
+$("hpMode").onchange = () => {
+  resetReadings();
+  $("selectRegion").disabled = !warp || isChampions();
+  $("roiBox").classList.toggle("hidden", isChampions() || !roi);
+};
 
 let lastProcessAt = 0;
 function processFrame(now, jobGeneration, mediaTime) {
-  if (jobGeneration !== generation || !warp || !video.videoWidth || video.readyState < 2 || now - lastProcessAt < 180) return;
+  if (jobGeneration !== generation || !sourceType || !warp || !video.videoWidth || video.readyState < 2 || now - lastProcessAt < 180) return;
   lastProcessAt = now;
-  const sw = Math.min(960, video.videoWidth);
+  const sw = Math.min(1280, video.videoWidth);
   const sh = Math.max(1, Math.round(video.videoHeight * sw / video.videoWidth));
   sourceCanvas.width = sw; sourceCanvas.height = sh;
   sourceCtx.drawImage(video, 0, 0, sw, sh);
@@ -202,7 +201,23 @@ function processFrame(now, jobGeneration, mediaTime) {
   $("rectifiedEmpty").classList.add("hidden");
   lastTime = mediaTime;
   currentMediaTime = mediaTime;
-  if (roi) analyzeRegion(jobGeneration, mediaTime);
+  if (mediaTime === lastAnalyzedTime) return;
+  lastAnalyzedTime = mediaTime;
+  const quality = qualityForFrame(source, sw, sh, output.data);
+  if (quality.blocked) {
+    confirmations.forEach(item => item.reset());
+    tracker.reset();
+    latest = null;
+    latestSlots = [];
+    $("addObservation").disabled = true;
+    $("hpValue").textContent = "Okänt";
+    $("hpMeter").style.width = "0%";
+    $("analysisSignal").textContent = "Väntar på användbar bild";
+    $("slotReadings").replaceChildren();
+    return;
+  }
+  if (isChampions()) analyzeChampions(output.data, mediaTime);
+  else if (roi) analyzeRegion(jobGeneration, mediaTime);
 }
 function showUnknown(reason) {
   $("hpValue").textContent = "Okänt";
@@ -269,7 +284,7 @@ rect.addEventListener("pointerup", (event) => {
   $("selectRegion").textContent = "Markera HP-område";
   rect.style.cursor = "default";
   tracker.reset(); drawRoi();
-  if (roi) analyzeRegion(generation, currentMediaTime ?? video.currentTime);
+  if (roi && !isChampions()) analyzeRegion(generation, currentMediaTime ?? video.currentTime);
 });
 function setSourceTab(isFile) {
   $("fileControls").classList.toggle("hidden", !isFile);
@@ -283,12 +298,28 @@ video.addEventListener("play", () => { $("togglePlayback").textContent = "Pausa"
 video.addEventListener("pause", () => { $("togglePlayback").textContent = "Spela"; });
 $("cameraTab").onclick = async () => { setSourceTab(false); await refreshCameras(); };
 
-function stopSource() {
+function stopSource({ clear = true } = {}) {
+  if (clear) {
+    corners = []; roi = null; edgeReference = null;
+    $("roiBox").classList.add("hidden");
+    updateCalibration();
+    records.length = 0; diagnostics.length = 0;
+    $("logCount").textContent = "0 poster";
+    const empty = document.createElement("p");
+    empty.className = "muted";
+    empty.textContent = "Inga observationer ännu.";
+    $("logList").replaceChildren(empty);
+  }
+  $("stopCamera").disabled = true;
+  $("fixtureBadge").classList.add("hidden");
   stopFrameLoop();
   if (stream) stream.getTracks().forEach((track) => track.stop());
   stream = null;
   video.pause();
   video.srcObject = null;
+  video.removeAttribute("src");
+  video.load();
+  $("emptyVideo").classList.remove("hidden");
   if (fileUrl) URL.revokeObjectURL(fileUrl);
   fileUrl = null;
   sourceType = null;
@@ -296,8 +327,9 @@ function stopSource() {
 $("fileInput").addEventListener("change", (event) => {
   const file = event.target.files?.[0];
   if (!file) return;
+  event.target.value = "";
   changeGeneration(); stopSource();
-  sourceType = "file"; sourceLabel = file.name;
+  sourceType = "file"; sourceLabel = file.name; $("filmedScreen").checked = false;
   $("fixtureBadge").classList.add("hidden");
   fileUrl = URL.createObjectURL(file);
   video.src = fileUrl; video.load();
@@ -318,26 +350,44 @@ async function refreshCameras() {
 }
 $("refreshCameras").onclick = refreshCameras;
 navigator.mediaDevices?.addEventListener?.("devicechange", refreshCameras);
-$("startCamera").onclick = async () => {
-  changeGeneration(); stopSource();
+async function openCapture(type, request) {
+  changeGeneration();
+  stopSource();
+  const requestedGeneration = generation;
   try {
-    const id = $("cameraSelect").value;
-    const constraints = { audio: false, video: id ? { deviceId: { exact: id }, width: { ideal: 1280 }, height: { ideal: 720 } } : { width: { ideal: 1280 }, height: { ideal: 720 } } };
-    stream = await navigator.mediaDevices.getUserMedia(constraints);
-    video.srcObject = stream; sourceType = "camera";
-    sourceLabel = stream.getVideoTracks()[0]?.label || "Windows-kamera";
+    const acquired = await request();
+    if (generation !== requestedGeneration) {
+      acquired.getTracks().forEach(track => track.stop());
+      return;
+    }
+    stream = acquired;
+    sourceType = type;
+    $("filmedScreen").checked = type === "camera";
+    sourceLabel = type === "display" ? "Valt fönster eller bildskärm" : acquired.getVideoTracks()[0]?.label || "Windows-kamera";
+    const track = acquired.getVideoTracks()[0];
+    track.addEventListener("ended", () => { if (stream === acquired) stopCapture(); });
+    video.srcObject = acquired;
     $("stopCamera").disabled = false;
-    await video.play(); await refreshCameras();
+    await video.play();
+    if (type === "camera") await refreshCameras();
   } catch (error) {
-    sourceType = null;
-    $("cornerStatus").textContent = "Kameran kunde inte starta: " + error.name + ". Kontrollera webbläsarens kameratillstånd.";
+    if (generation !== requestedGeneration) return;
+    stopSource();
+    $("cameraQuality").textContent = error.name === "NotAllowedError"
+      ? "Bildkällan valdes inte eller kunde inte godkännas."
+      : "Bildkällan kunde inte starta. Kontrollera att den är tillgänglig i webbläsaren.";
   }
+}
+$("startCamera").onclick = () => {
+  const id = $("cameraSelect").value;
+  const video = id ? { deviceId: { exact: id }, width: { ideal: 1280 }, height: { ideal: 720 } } : { width: { ideal: 1280 }, height: { ideal: 720 } };
+  openCapture("camera", () => navigator.mediaDevices.getUserMedia({ audio: false, video }));
 };
-$("stopCamera").onclick = () => {
-  changeGeneration(); stopSource();
-  video.removeAttribute("src"); video.load();
-  $("stopCamera").disabled = true; $("emptyVideo").classList.remove("hidden");
-};
+$("startDisplay").onclick = () => openCapture("display", () =>
+  navigator.mediaDevices.getDisplayMedia({ audio: false, video: true }));
+function stopCapture() { changeGeneration(); stopSource(); }
+$("stopCamera").onclick = stopCapture;
+
 function recordMissedFrame(mediaTime, presentedFrames, count) {
   const region = roi ? "hp_player_1" : "frame";
   appendRecord({
@@ -368,7 +418,11 @@ function appendRecord(record) {
   row.append(time, title, detail); list.prepend(row);
 }
 $("addObservation").onclick = () => {
-  if (!latest || !sourceType) return;
+  if (!sourceType) return;
+  const entries = isChampions() ? latestSlots : latest ? [{ region: "hp_player_1", ...latest }] : [];
+  entries.forEach(saveReading);
+};
+function saveReading(latest) {
   const isReadable = latest.status === "observed" && latest.stable;
   const turn = $("turnInput").value ? { status: "known", value: Number($("turnInput").value) } : { status: "unknown" };
   const reason = latest.reason || "unstable_frame";
@@ -378,15 +432,15 @@ $("addObservation").onclick = () => {
     generation, observedAt: nowIso(), source: { type: sourceType, label: sourceLabel },
     mediaTimeSeconds: latest.mediaTimeSeconds ?? currentMediaTime ?? video.currentTime,
     turn, confidence: isReadable ? latest.confidence : 0,
-    coverage: { frame: coverageFrame, regions: { hp_player_1: isReadable ? "observed" : "unknown" } }
+    coverage: { frame: coverageFrame, regions: { [latest.region]: isReadable ? "observed" : "unknown" } }
   };
   if (Number.isFinite(latest.presentedFrames)) base.presentedFrames = latest.presentedFrames;
   if (coverageFrame === "missed" && missedCallbacks > 0) base.coverage.missedCallbacks = missedCallbacks;
   base.observation = isReadable
-    ? { region: "hp_player_1", status: "observed", hpPercent: { min: latest.min, max: latest.max }, stable: true }
-    : { region: "hp_player_1", status: "unknown", reason };
+    ? { region: latest.region, status: "observed", hpPercent: { min: latest.min, max: latest.max }, stable: true }
+    : { region: latest.region, status: "unknown", reason };
   appendRecord(base);
-};
+}
 
 $("addEvent").onclick = () => {
   const detail = $("eventDetail").value.trim();
@@ -489,12 +543,15 @@ $("makeFixture").onclick = () => {
   const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp8") ? "video/webm;codecs=vp8" : "video/webm";
   const recorder = new MediaRecorder(capture, { mimeType: mime }), chunks = [], startedAt = performance.now();
   recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
+  const fixtureGeneration = generation;
+  $("makeFixture").disabled = true;
   recorder.onstop = () => {
     clearInterval(fixtureTimer); capture.getTracks().forEach((track) => track.stop());
+    $("makeFixture").disabled = false; if (generation !== fixtureGeneration) return;
     if (fixtureUrl) URL.revokeObjectURL(fixtureUrl);
     fixtureUrl = URL.createObjectURL(new Blob(chunks, { type: mime }));
     changeGeneration(); stopSource();
-    sourceType = "file"; sourceLabel = "syntetisk fixture · ej Champions";
+    $("filmedScreen").checked = false; $("hpMode").value = "manual"; sourceType = "file"; sourceLabel = "syntetisk fixture · ej Champions";
     $("fixtureBadge").classList.remove("hidden");
     video.src = fixtureUrl; video.load(); video.play().catch(() => {});
   };
@@ -506,6 +563,79 @@ $("makeFixture").onclick = () => {
   }, 1000 / 15);
   $("cornerStatus").textContent = "Skapar testklipp med vinkel, reflektion, oskärpa och skymning…";
 };
-window.addEventListener("beforeunload", () => { stopSource(); if (fixtureUrl) URL.revokeObjectURL(fixtureUrl); });
+window.addEventListener("beforeunload", () => { stopSource({clear:false}); if (fixtureUrl) URL.revokeObjectURL(fixtureUrl); });
 updateCalibration();
 refreshCameras();
+
+function qualityForFrame(source, width, height, image) {
+  let reason = null;
+  if ($("filmedScreen").checked) {
+    const edges = screenEdges(source, width, height, corners);
+    if (!edgeReference && edges.every(edge => edge.matches >= 5 && Math.abs(edge.offset) <= 5)) edgeReference = edges;
+    if (!edgeReference) reason = "edge_lost";
+    if (edgeReference) {
+      const lost = edges.filter(edge => edge.matches < 4).length;
+      const moved = displacedScreenEdges(edges, edgeReference);
+      const softened = edges.filter((edge, i) => edge.matches >= 4 && edge.strength < edgeReference[i].strength * .50).length;
+      if (moved >= 2) reason = "moved";
+      else if (lost >= 2) reason = "edge_lost";
+      else if (softened >= 3) reason = "blur";
+    }
+    // A broad clipped area crossing the panel rows differs from white HP glyphs.
+    const glare = [30, 430].some(y => {
+      let clipped = 0, sampled = 0;
+      for (let dy = 0; dy < 36; dy += 3) {
+        for (let x = y < 100 ? 485 : 30; x < (y < 100 ? 840 : 365); x += 3) {
+          const index = ((y + dy) * rect.width + x) * 4;
+          clipped += Number(Math.min(image[index], image[index+1], image[index+2]) >= 248);
+          sampled++;
+        }
+      }
+      return clipped / sampled > .48;
+    });
+    if (glare) reason = "glare";
+  }
+  const status = imageQuality.update(reason);
+  if (status.reason) $("cameraQuality").textContent = qualityText[status.reason];
+  else if (!status.blocked) $("cameraQuality").textContent = "Kalibrerad bild. Avläsning pågår.";
+  if (status.blocked) diagnostics.push({ generation, mediaTimeSeconds: currentMediaTime, reason: reason ?? status.reason });
+  return status;
+}
+
+function analyzeChampions(pixels, mediaTimeSeconds) {
+  const readPixel = (x,y) => {
+    if (x < 0 || y < 0 || x >= rect.width || y >= rect.height) return [0,0,0];
+    const index = (y * rect.width + x) * 4;
+    return pixels.subarray(index, index + 3);
+  };
+  latestSlots = hpSlots.map((region, index) => {
+    const result = confirmations[index].update(inspectChampionsHp(readPixel, index, $("filmedScreen").checked), mediaTimeSeconds);
+    const reading = { ...result, region, mediaTimeSeconds, presentedFrames: lastPresentedFrames };
+    diagnostics.push({ generation, ...reading });
+    return reading;
+  });
+  const labels = ["Egen vänster", "Egen höger", "Motståndare vänster", "Motståndare höger"];
+  $("slotReadings").replaceChildren(...latestSlots.map((reading, index) => {
+    const item = document.createElement("li");
+    const value = reading.min === reading.max ? reading.min : reading.min + "–" + reading.max;
+    item.textContent = labels[index] + " · " + (reading.stable ? value + " %" : "Okänt");
+    return item;
+  }));
+  const count = latestSlots.filter(item => item.stable).length;
+  $("hpValue").textContent = count + "/4";
+  $("hpMeter").style.width = count * 25 + "%";
+  $("hpDetail").textContent = count ? "Bekräftade HP-paneler" : "HP-panelen kan vara tillfälligt dold eller oläsbar.";
+  $("analysisSignal").className = "signal " + (count ? "ok" : "");
+  $("analysisSignal").textContent = count ? "HP avläst" : "Ingen bekräftad HP-panel";
+  $("addObservation").disabled = false;
+}
+
+$("downloadDiagnostics").onclick = () => {
+  const content = diagnostics.map(row => JSON.stringify(row)).join("\n");
+  const url = URL.createObjectURL(new Blob([content + "\n"], { type: "application/x-ndjson" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "champions-hp-diagnostik.jsonl";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+};

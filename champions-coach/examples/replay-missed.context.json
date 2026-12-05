@@ -1,0 +1,24 @@
+{
+  "contractVersion": "champions-observation/1",
+  "decisionAt": "2026-12-05T11:00:00.000Z",
+  "turn": 4,
+  "source": {
+    "type": "file",
+    "label": "syntetisk Pelipper-fixture \u00b7 skymd eller missad"
+  },
+  "generation": null,
+  "fixture": {
+    "scenarioId": "pelipper-entry",
+    "variant": "missed"
+  },
+  "confirmations": [
+    {
+      "recordId": "pelipper-missed-in",
+      "side": "p2",
+      "slot": 1,
+      "species": "Pelipper",
+      "kind": "ability-activated",
+      "ability": "Drizzle"
+    }
+  ]
+}

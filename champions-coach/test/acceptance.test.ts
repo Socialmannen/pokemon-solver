@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { Battle } from 'pokemon-showdown';
 import { expect, test } from 'bun:test';
-import { enumerateChoices } from '../src/choices';
+import { applyContinuationWeights, enumerateChoices, sampleChoice } from '../src/choices';
 import { searchOneTurn } from '../src/simulator';
 import { evaluatePosition, rankCandidates } from '../src/evaluation';
 import type { InputFile } from '../src/types';
@@ -75,3 +75,23 @@ test('a budget below minimum suppresses a final comparison', () => {
   expect(result.simulatedTurns).toBe(5);
 });
 
+
+
+test('continuation avoids predictable wasted moves while retaining legal replies', () => {
+  const battle = Battle.fromJSON(fixture('saved-position').search!.scenarios[0]!.battle);
+  const [pelipper, raichu] = battle.p2.active;
+  battle.p2.addSideCondition('tailwind', pelipper);
+  pelipper.addVolatile('stall');
+  raichu.activeMoveActions = 1;
+  const choices = enumerateChoices(battle, 'p2');
+  const weighted = applyContinuationWeights(choices);
+  for (const protocol of ['move 2, move 2 1', 'move 3, move 2 1', 'move 1 1, move 1 1', 'move 1 -2, move 2 1']) {
+    expect(weighted.find(choice => choice.protocol === protocol)?.weight).toBe(0);
+  }
+  expect(weighted.find(choice => choice.protocol === 'move 1 1, move 2 1')?.weight).toBeGreaterThan(0);
+});
+
+test('policy retains risky legal moves when no preferred alternative exists', () => {
+  const repeat = { id: 'Protect', protocol: 'move 1', weight: 1, policyPenalty: 1 };
+  expect(sampleChoice([repeat], 0.5, false)).toEqual(repeat);
+});

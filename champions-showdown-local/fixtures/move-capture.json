@@ -1,0 +1,247 @@
+{
+  "version": "champions-showdown/1",
+  "source": {
+    "room": "battle-local-regmd-1",
+    "tab": "capture-a",
+    "capture": "local-run-001"
+  },
+  "cutoff": {
+    "turn": 1,
+    "through": 38,
+    "requestId": 2
+  },
+  "side": "p1",
+  "lines": [
+    "|t:|1796487536",
+    "|gametype|doubles",
+    "|player|p1|p1||",
+    "|player|p2|p2||",
+    "|gen|9",
+    "|tier|[Gen 9 Champions] VGC 2026 Reg M-D",
+    "|rule|Species Clause: Limit one of each Pokemon",
+    "|rule|Item Clause: Limit 1 of each item",
+    "|clearpoke",
+    "|poke|p1|Gholdengo, L50|",
+    "|poke|p1|Incineroar, L50, M|",
+    "|poke|p1|Garchomp, L50, M|",
+    "|poke|p1|Raichu, L50, M|",
+    "|poke|p1|Pelipper, L50, F|",
+    "|poke|p1|Salamence, L50, M|",
+    "|poke|p2|Gholdengo, L50|",
+    "|poke|p2|Incineroar, L50, F|",
+    "|poke|p2|Garchomp, L50, F|",
+    "|poke|p2|Raichu, L50, F|",
+    "|poke|p2|Pelipper, L50, M|",
+    "|poke|p2|Tyranitar, L50, M|",
+    "|teampreview|4",
+    "|",
+    "|t:|1796487536",
+    "|teamsize|p1|4",
+    "|teamsize|p2|4",
+    "|start",
+    "|switch|p1a: Gholdengo|Gholdengo, L50|100/100",
+    "|switch|p1b: Incineroar|Incineroar, L50, M|100/100",
+    "|switch|p2a: Gholdengo|Gholdengo, L50|100/100",
+    "|switch|p2b: Incineroar|Incineroar, L50, F|100/100",
+    "|-ability|p2b: Incineroar|Intimidate|boost",
+    "|-unboost|p1a: Gholdengo|atk|1",
+    "|-unboost|p1b: Incineroar|atk|1",
+    "|-ability|p1b: Incineroar|Intimidate|boost",
+    "|-unboost|p2a: Gholdengo|atk|1",
+    "|-unboost|p2b: Incineroar|atk|1",
+    "|turn|1"
+  ],
+  "own": {
+    "source": {
+      "room": "battle-local-regmd-1",
+      "tab": "capture-a",
+      "capture": "local-run-001"
+    },
+    "turn": 1,
+    "through": 38,
+    "requestId": 2,
+    "side": "p1",
+    "request": {
+      "active": [
+        {
+          "moves": [
+            {
+              "move": "Thunderbolt",
+              "id": "thunderbolt",
+              "pp": 16,
+              "maxpp": 16,
+              "target": "normal",
+              "disabled": false
+            },
+            {
+              "move": "Protect",
+              "id": "protect",
+              "pp": 8,
+              "maxpp": 8,
+              "target": "self",
+              "disabled": false
+            },
+            {
+              "move": "Shadow Ball",
+              "id": "shadowball",
+              "pp": 16,
+              "maxpp": 16,
+              "target": "normal",
+              "disabled": false
+            },
+            {
+              "move": "Make It Rain",
+              "id": "makeitrain",
+              "pp": 8,
+              "maxpp": 8,
+              "target": "allAdjacentFoes",
+              "disabled": false
+            }
+          ]
+        },
+        {
+          "moves": [
+            {
+              "move": "Throat Chop",
+              "id": "throatchop",
+              "pp": 16,
+              "maxpp": 16,
+              "target": "normal",
+              "disabled": false
+            },
+            {
+              "move": "Fake Out",
+              "id": "fakeout",
+              "pp": 12,
+              "maxpp": 12,
+              "target": "normal",
+              "disabled": false
+            },
+            {
+              "move": "Flare Blitz",
+              "id": "flareblitz",
+              "pp": 16,
+              "maxpp": 16,
+              "target": "normal",
+              "disabled": false
+            },
+            {
+              "move": "Protect",
+              "id": "protect",
+              "pp": 8,
+              "maxpp": 8,
+              "target": "self",
+              "disabled": false
+            }
+          ]
+        }
+      ],
+      "side": {
+        "name": "p1",
+        "id": "p1",
+        "pokemon": [
+          {
+            "ident": "p1: Gholdengo",
+            "details": "Gholdengo, L50",
+            "condition": "194/194",
+            "active": true,
+            "stats": {
+              "atk": 80,
+              "def": 115,
+              "spa": 184,
+              "spd": 111,
+              "spe": 107
+            },
+            "moves": [
+              "thunderbolt",
+              "protect",
+              "shadowball",
+              "makeitrain"
+            ],
+            "baseAbility": "goodasgold",
+            "item": "",
+            "pokeball": "pokeball",
+            "ability": "goodasgold",
+            "commanding": false,
+            "reviving": false
+          },
+          {
+            "ident": "p1: Incineroar",
+            "details": "Incineroar, L50, M",
+            "condition": "202/202",
+            "active": true,
+            "stats": {
+              "atk": 137,
+              "def": 110,
+              "spa": 90,
+              "spd": 156,
+              "spe": 80
+            },
+            "moves": [
+              "throatchop",
+              "fakeout",
+              "flareblitz",
+              "protect"
+            ],
+            "baseAbility": "intimidate",
+            "item": "",
+            "pokeball": "pokeball",
+            "ability": "intimidate",
+            "commanding": false,
+            "reviving": false
+          },
+          {
+            "ident": "p1: Garchomp",
+            "details": "Garchomp, L50, M",
+            "condition": "185/185",
+            "active": false,
+            "stats": {
+              "atk": 182,
+              "def": 115,
+              "spa": 90,
+              "spd": 105,
+              "spe": 169
+            },
+            "moves": [
+              "earthquake",
+              "dragonclaw",
+              "protect",
+              "rockslide"
+            ],
+            "baseAbility": "roughskin",
+            "item": "",
+            "pokeball": "pokeball",
+            "ability": "roughskin",
+            "commanding": false,
+            "reviving": false
+          },
+          {
+            "ident": "p1: Raichu",
+            "details": "Raichu, L50, M",
+            "condition": "167/167",
+            "active": false,
+            "stats": {
+              "atk": 110,
+              "def": 75,
+              "spa": 142,
+              "spd": 100,
+              "spe": 132
+            },
+            "moves": [
+              "nastyplot",
+              "thunderbolt",
+              "protect",
+              "nuzzle"
+            ],
+            "baseAbility": "static",
+            "item": "",
+            "pokeball": "pokeball",
+            "ability": "static",
+            "commanding": false,
+            "reviving": false
+          }
+        ]
+      }
+    }
+  }
+}

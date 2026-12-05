@@ -35,6 +35,7 @@ export type PokemonState = {
 export type Position = {
   p1: PokemonState[];
   p2: PokemonState[];
+  reserves?: Record<'p1' | 'p2', PokemonState[]>;
   speedIncludesTailwind?: boolean;
   field: { trickRoomTurns: number; tailwindTurnsP1: number; tailwindTurnsP2: number };
 };

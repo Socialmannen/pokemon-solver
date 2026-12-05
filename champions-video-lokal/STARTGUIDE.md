@@ -1,37 +1,65 @@
-﻿# Champions Video Lokal
+# Champions Video Lokal
 
-Lokal prototyp för efterhandsgranskning av inspelningar och privata matcher. HP-provet uppskattar färgad fyllnad i ett manuellt markerat område. Osäkra bildrutor blir okända observationer.
+Appen kör lokalt för efterhandsgranskning av inspelningar och privata matcher.
 
-## Starta
+## Starta och välj bildkälla
 
-Öppna PowerShell i projektmappen och kör:
+Kör kommandot i PowerShell från projektmappen.
 
     node .\server.mjs
 
-Öppna http://127.0.0.1:8765 i Chrome. Servern lyssnar endast på den här datorn. Stoppa den med Ctrl+C.
+Öppna http://127.0.0.1:8765 i Chrome. Servern lyssnar på den här datorn. Stoppa servern med Ctrl+C.
 
-## Klipp eller kamera
+- **Videoklipp** öppnar en lokal videofil. Om filen filmar en fysisk skärm, kryssa i **Bilden kommer från en filmad fysisk skärm**.
+- **Kamera eller skärm → Starta kamera** startar den valda Windows-kameran. Telefonens bakre kamera kan användas om Windows redan ser den, exempelvis via en stödd USB-webbkamera eller en befintlig virtuell kamera. Se [Googles information om USB-webbkamera](https://support.google.com/pixelcamera/answer/14274129).
+- **Välj fönster eller bildskärm** öppnar webbläsarens delningsdialog. Välj ett fönster eller en bildskärm med matchbilden. Appen fångar den bild som visas på datorn. Ljud är avstängt.
+- Ladda ned loggen innan du stoppar eller byter källa. Det avslutar den aktuella sessionen och rensar dess logg från vyn.
 
-Under Videoklipp öppnar du en lokal videofil. Under Kamera väljer du en kamera som Windows ser och trycker på Starta kamera. Webbläsaren kan fråga om kameratillstånd. Telefon kan provas om den redan erbjuder en källa som Windows ser, exempelvis USB-webbkamera på stödda Pixel-enheter eller redan installerad Camo-kamera för iPhone eller Android. Googles [Pixel-information om USB-webbkamera](https://support.google.com/pixelcamera/answer/14274129).
+## Kalibrera och läsa av
 
-## Kalibrering och HP
+Klicka matchytans fyra hörn medurs från uppe till vänster. Om hela skrivbordet eller ett fönster delas, klicka på själva matchytans hörn. Under **Champions dubbelmatch** visas HP för upp till fyra positioner. För andra layouter finns **Manuellt HP-område**.
 
-Pausa gärna klippet på en läsbar bild. Klicka på skärmens hörn medurs från uppe till vänster. Rita sedan en ruta runt hela HP-stapelns fyllning och tomma del. Tre liknande avläsningar behövs för att en observation ska märkas stabil. Reflektion, oskärpa, skymning eller missade videorams-callbacks visas som okänt. Bakåtspolning och källbyte startar en ny analysgeneration så att äldre resultat inte återanvänds.
+En kamera som filmar en skärm behöver hela skärmen i bild. När appen kan bekräfta ett kvalitetsfel visas ett råd om avstånd, vinkel, stabilitet, fokus eller ett starkt ljust område. Fel måste kvarstå över flera bildrutor för att en varning ska visas. Osäkra rutor blockeras direkt. Vid en dold HP-panel visas okänt HP och den tidigare loggen finns kvar.
 
-Skapa syntetiskt testklipp spelar in ett tydligt märkt WebM-klipp med sned bild, reflektion, oskärpa och skymning. Det är en syntetisk fixture, inte Pokémon Champions-material. Kör pixelprov provar avläsningen.
+Siffrorna på bekräftade paneler läses lokalt. Stapelns längd ger ett bredare intervall när siffrorna är svåra att läsa. **Ladda ned diagnostik** sparar metoden och eventuella felorsaker separat från observationsloggen.
 
-## JSONL v1
-
-examples/observations-v1.jsonl och schema/observation-v1.schema.json beskriver kontraktet. Varje post innehåller källa, tid, tur om känd, tillförlitlighet och täckning. Okänt, skymt och saknad observation hålls åtskilda från frånvaro.
-
-src/replay-adapter.mjs exponerar replayForDecision(records, decisionTime). Adaptern tar bara poster observerade senast vid beslutstidpunkten och utesluter test_oracle. examples/pelipper-decision-v1.jsonl visar två Pelipper-inträdesvarianter vid samma beslutsgräns. Den missade eller skymda aktiveringsbilden har okänd täckning och säger inget om huruvida Drizzle utlöstes. Facit ligger efter beslutet och utesluts från indata.
-
-Den separata dragmotorns gränssnitt finns ännu inte här, så motorintegration är inte verifierad.
-
-## Kontroller
-
-Kör testerna med:
+## Verifiering från terminalen
 
     node --test .\tests\*.test.mjs
+    node .\examples\replay-pelipper.mjs
+    node .\scan-hp.mjs <ffmpeg.exe> <video.mp4> <utdata-prefix>
 
-Riktig telefonbild och riktiga Champions-skärmbilder behöver provas separat. Börja med inspelning eller privat match.
+Terminalkommandot förutsätter att videon visar hela den raka matchytan utan marginaler. Det skapar en JSONL-logg och en separat JSONL-fil med diagnostik. För sneda klipp används webbappens fyrhörnskalibrering.
+
+## Läs drag, byten och föremål från inspelad match
+
+Kör från projektmappen. Ange sökvägen till FFmpeg och videon. Använd ett nytt prefix för varje körning.
+
+    node .\scan-events.mjs <ffmpeg.exe> <video.mp4> <utdata-prefix>
+
+Rapporten `*-observationer.jsonl` innehåller drag som spelet annonserar, Pokémon som skickas ut eller tas tillbaka och namngivna föremål som aktiveras eller visas i matchtexten. Diagnostikfilen innehåller OCR-text och status för varje provruta. Postens mediatid anger när texten har bekräftats i flera rutor. En okänd ruta säger ingenting om vad som hände.
+
+Avläsningen använder Windows inbyggda OCR lokalt och väljer ett installerat engelskt OCR-språk framför datorns standardspråk. Den söker efter engelska matchmeddelanden i klipp där hela den raka spelytan fyller bilden. Namn återges från texten och kan innehålla OCR-fel. Matchens tur och Pokémonens slot lämnas okända. Funktionen körs från terminalen på inspelade klipp.
+
+
+För en inspelning av en fysisk skärm kan terminalen använda läget för filmad bild efter fyrhörnsupprätning. Ge båda kommandona den upprätade inspelningen och behåll dess tidslinje. Använd svart bild för intervall där hörnen faktiskt saknas.
+
+    node .\scan-hp.mjs <ffmpeg.exe> <upprätad-video.mp4> <hp-prefix> --filmed
+    node .\scan-events.mjs <ffmpeg.exe> <upprätad-video.mp4> <händelse-prefix> --filmed
+
+Filmläget söker efter en sammanhängande färgremsa under HP-panelen. Matchtexten läses med en kontrastanpassning för filmad skärm. Analysen går från sex upp till 24 provbilder per sekund när bildens textområde innehåller textliknande kanter. Drag- och föremålsnamn kontrolleras mot en lokal ordlista från Pokémon Showdown. Aktörens namn måste kunna läsas i flera bildrutor. Vid osäkert namn sparas draget med okänd aktör. Förhandsvisningen av ett lags hållna föremål ingår ännu inte i matchtextavläsningen.
+Det kompletterande kontrastläget kan läsa andra bildrutor bättre. Kör spåren på exakt samma videofil och kombinera deras loggar med:
+
+    node .\scan-events.mjs <ffmpeg.exe> <upprätad-video.mp4> <kontrast-prefix> --filmed-contrast
+    node .\reconcile-events.mjs <kontrast-prefix> <händelse-prefix> <kombinerade-händelser.jsonl>
+
+Kombinationen kräver två separata bildrutor i samma OCR-spår för att fylla i ett tidigare okänt aktörsnamn. Den flyttar observationens mediatid framåt om namnet bekräftades efter draget.
+
+
+## Kontrakt för dragmotorns import
+
+Formatet är **champions-observation/1**. Se schema/observation-v1.schema.json och examples/pelipper-decision-v1.jsonl. Källan är file, camera, display eller manual. observedAt anger när posten registrerades i UTC. mediaTimeSeconds anger positionen i källan. Vid filreplay skickas båda beslutsgränserna till replayForDecision, samt matchId eller sourceLabel för att välja rätt källa. observedAt kan vara gemensam för en batch och får därför aldrig ensam bestämma vilka rader som föregår ett videobeslut.
+
+Match-ID och verifierad identitet kan anges i matchId och observation.subject. Automatisk HP-avläsning verifierar panelpositionen men identifierar i den här versionen ingen Pokémon eller tur. Positionerna är hp_player_1, hp_player_2, hp_opponent_1 och hp_opponent_2. En saknad, skymd eller oläsbar panel markeras som unknown. En stabil synlig grå panel kan ge 0 % om siffran går att läsa.
+
+Pelipper-exemplet visar en läsbar Drizzle-aktivering och en missad bild med okänd aktivering. Körkommandot använder samma beslutsgräns för båda varianterna och lämnar ute både testfacit och senare mediatid. En missad bildruta ska inte användas som bevis för att Drizzle uteblev.

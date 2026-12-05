@@ -16,6 +16,19 @@ export function averageCells(rows: Outcome[]): Outcome[] {
   return [...cells.values()].map(({ first, total, count }) => ({ ...first, score: total / count }));
 }
 
+export function hiddenSetPolicyValue(rows: Outcome[], probabilities: Map<string, number>) {
+  const scenarios = new Map<string, { weight: number; replies: Map<string, number> }>();
+  for (const cell of averageCells(rows)) {
+    const scenario = scenarios.get(cell.setId) ?? { weight: cell.setWeight, replies: new Map() };
+    scenario.replies.set(cell.opponentReply, (scenario.replies.get(cell.opponentReply) ?? 0) +
+      (probabilities.get(cell.ownPair) ?? 0) * cell.score);
+    scenarios.set(cell.setId, scenario);
+  }
+  const mass = [...scenarios.values()].reduce((sum, scenario) => sum + scenario.weight, 0);
+  return [...scenarios.values()].reduce((sum, scenario) =>
+    sum + scenario.weight * Math.min(...scenario.replies.values()), 0) / mass;
+}
+
 export function rankCandidates(rows: Outcome[]) {
   const groups = new Map<string, Map<string, Outcome[]>>();
   for (const cell of averageCells(rows)) {

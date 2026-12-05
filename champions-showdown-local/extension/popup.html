@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Champions Coach Local</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <h1>Showdown-analys</h1>
+  <button id="from-tab">Analysera lokal flik</button>
+  <form id="from-file">
+    <label for="capture-file">Sparad replayfil eller inspelning</label>
+    <input id="capture-file" type="file" accept=".json,.log,.txt" required>
+    <button>Analysera fil</button>
+  </form>
+  <pre id="result" role="status" aria-live="polite"></pre>
+  <script type="module" src="popup.mjs"></script>
+</body>
+</html>

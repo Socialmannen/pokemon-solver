@@ -20,7 +20,7 @@ En jämförelse med fast nodbudget och samma frö blir reproducerbar när tidsgr
 
 Analysfilen innehåller spelarens observation, evidens och ett separat Showdown-snapshot per komplett scenario. Skapa varje snapshot från uttryckligt valda set. Sparade privata originalset och resultat från View Log hör till verifieringen efter analysen. CLI:t kontrollerar att scenarierna delar tur, egen lagvy, synlig HP, statsteg, väder och terräng. Projektet tar emot redan konstruerade scenarier. Rekonstruktion av snapshots från full matchhistorik återstår.
 
-Om `ownChoices` och respektive `opponentChoices` utelämnas läser coachen Showdowns dragbegäran och räknar upp drag och mål. Exempel med angivna listor granskar en mindre del av dragmatrisen. Utbyte och engångsval som Mega Evolution ligger utanför den automatiska uppräkningen.
+Om `ownChoices` och respektive `opponentChoices` utelämnas läser coachen Showdowns begäran och räknar upp lagliga drag och mål. Exempel med angivna listor granskar en mindre del av dragmatrisen. Flaggan `--allow-reserves` utökar det sparade beslutsläget med byten, tvingade ersättare och Mega Evolution. Se även [Showdown-tillägget](../champions-showdown-local/README.md) för lokal analys av offentligt matchprotokoll och egen request.
 
 Importera en daterad lokal katalog eller en kompatibel HTTPS-fil via `bun run import:sets -- source.json catalog.json`. Indata innehåller `format`, `name`, `period` och `records`. Varje post innehåller `species`, `moves`, `nature`, `ability`, `item`, `evs` (Champions Stat Points) och `count`. Ange `weightBasis: "observed-joint-counts"` när underlaget faktiskt innehåller gemensamma frekvenser för hela set. I övriga fall märks vikterna som modellantagande. Importen sparar kontrollsumma och slår ihop identiska kompletta set. Fördela hela set till scenarier före analys.
 
@@ -28,7 +28,7 @@ Canekos Limitless-lagblad saknar Stat Points. Fullständiga gemensamma setfrekve
 
 ## Vad rapporten mäter
 
-Showdown återställer en klonad snapshot för varje prov och använder parade frön över dragmatrisen. Fördjupningen simulerar ytterligare turer under en fast fortsättningspolicy. Varje sida väljer från sin egen dragbegäran, utan tillgång till den andras val. Skadeval får högre vikt än övriga. Rapporten använder senaste djup som uppnått minsta antal prov för alla jämförelser och visar även vilken djupaste gren budgeten räckte till.
+Showdown återställer en klonad snapshot för varje prov och använder parade frön över dragmatrisen. Fördjupningen simulerar ytterligare turer under en fast fortsättningspolicy. Varje sida väljer från sin egen dragbegäran, utan tillgång till den andras val. Skadeval får högre vikt än övriga. Policyn prioriterar dragpar som undviker direkt skada mot en partner, redan aktiv eller dubbel Tailwind, upprepat Protect och för sen Fake Out. Den robusta jämförelsen räknar fortfarande med de lagliga svaren. Rapporten använder senaste djup som uppnått minsta antal prov för alla jämförelser och visar även vilken djupaste gren budgeten räckte till.
 
 Vid matchslut ger Showdown vinst, oavgjort eller förlust värdet +100, 0 eller −100. För öppna lägen använder sökningen 35 % material, 45 % faktiska KO i ett kort simulatorprov och 20 % genomförda drag i samma prov. Värdena är heuristiska fördelspoäng. Den fristående lägespoängen före sökning är en enklare uppskattning från indata.
 
@@ -38,3 +38,95 @@ Vid matchslut ger Showdown vinst, oavgjort eller förlust värdet +100, 0 eller 
 
 Rock Slide-kontrollen använder 10 000 försök och mäter träff per mål och flinch per träffat mål separat.
 
+
+## Viktat självspel
+
+Kör `bun run self:play -- --games 250 --seed 2081` från projektmappen. Båda sidor använder samma viktade fortsättningspolicy som coachen använder efter första turen. Varje sida drar sex olika arter, utan återläggning och proportionellt mot artens rapporterade användningsvikt bland återstående arter. Fyra tas med i matchen i den slumpade lagordningen. Showdown validerar varje set och varje helt lag. Med `--pool` går det att ange en egen fil med samma struktur som `examples/self-play-pool.json`.
+
+Den medföljande poolen använder Pikalytics artvikter för nio arter i Reg M-D. Set, statpoäng och fördelningen mellan de två Pelipper-varianterna är modellantaganden. Självspel kör Showdown och coachens fortsättningspolicy genom hela matcher.
+
+Loggen i `runs/` är en JSONL-fil med start, dragval och Showdown-händelser per beslut, matchresultat samt en sammanfattning. En tvingad ersättare kan ge en separat post med samma turnummer. Använd `--log` för en egen filsökväg och `--max-turns` för turgräns. Loggfilen skapas exklusivt för att skydda tidigare körningar. Fel och turgränser visas separat och ger en felkod.
+
+## Femminuterstest med självförbättring
+
+Kör `bun run self:play -- --train-seconds 300 --seed 48217`. Verktyget läser hela den sparade artstatistiken i `tools/reg-md-usage.json` och bygger en bredare pool från den pinnade Champions-modden. Arter utan observerad frekvens får en låg reservvikt. Drag, statpoäng och föremål samplas under Showdowns regelvalidering. Alla kombinationer ryms inte i ett kort test, och fördelningen för genererade set är ett modellantagande.
+
+De första 60 procenten av tiden jämför tre kandidatvikter mot kontrollpolicyn. Varje kandidat spelar båda sidor med samma lagpar och simulatorfrö. Bästa kandidaten fryses och spelar återstående tid på nya matchpar. Sammanfattningen visar antal giltiga matchpar, poängandel och ett approximativt 95-procentigt intervall beräknat över matchpar. Körningen ändrar inte coachens standardpolicy.
+
+### Kör tills en omgång saknar bekräftad förbättring
+
+Kör `bun run build:sim` följt av `bun run tools/self-improve.ts --baseline 2.4 --seed 60771`. Varje omgång provar närliggande dragvikter mot den regerande vikten, med 225 matchpar per kandidat. Det bästa alternativet får sedan 700 nya matchpar. Tränaren byter regerande vikt om kandidaten tar minst 51 procent av poängen och det approximativa 95-procentiga intervallet ligger över 50 procent. Körningen avslutas vid den första omgången som saknar en bekräftad förbättring. Sökningen gäller enbart exponenten för de befintliga dragvikterna inom intervallet 0,4–6.
+
+Resultatet finns i `runs/plateau-*/result.json` tillsammans med omgångarnas loggar. Resultatfilens fält `best` anger bästa verifierade exponent från körningen.
+
+## Importera videoreplay
+
+Replayläget använder ett sparat Showdown-beslutsläge, en `champions-observation/1`-fil och en JSON-kontext. Exemplet nedan förutsätter att coachen och videoprojektet ligger i syskonmappar. På den lokala Windowsdatorn kan videomappen heta `Champions-Video-Lokal`.
+
+```powershell
+bun run analyze -- --input examples/replay-base.json --replay ../champions-video-lokal/examples/pelipper-decision-v1.jsonl --replay-context examples/replay-clear.context.json --json
+bun run analyze -- --input examples/replay-base.json --replay ../champions-video-lokal/examples/pelipper-decision-v1.jsonl --replay-context examples/replay-missed.context.json --json
+```
+
+Gemensamt slutprov med videoprojektets replayfilter körs med `bun run tools/verify-replay.ts ../Champions-Video-Lokal` efter `bun run build:sim`. I en vanlig klon kan mappnamnet skrivas `../champions-video-lokal`.
+
+Kontexten anger kontraktsversion, korrekt tur, `decisionAt` med tidszon, källans typ och etikett, samt `generation` (`null` för äldre loggar utan generation). `confirmations` knyter en granskad rad till Pokémonens bekräftade sida, aktiva plats (1 eller 2) och art. Stödda typer är `ability-activated`, `move-revealed` för ett bekräftat eget drag, `ability-did-not-activate` för bekräftat utebliven osupprimerad Drizzle på väderfritt fält samt `hp-at-decision` för ett stabilt, synkroniserat HP-intervall. För den syntetiska Pelipper-filen väljer `fixture` rätt separat testvariant. Utelämna fältet vid riktig analys.
+
+Gränsen är inkluderande. Testfacit och efterföljande rader går aldrig till inferensen. Ett källbyte eller en ny generation avslutar föregående tagning. Skymda rader behålls i revisionsinformationen och ändrar inga setvikter. Ett bekräftat HP-intervall kan utesluta oförenliga snapshots. Det ersätter inte simulatorns HP. Bara rader på den sparade beslutsturen tillämpas automatiskt. Vid saknat eller oförenligt basläge avbryts analysen.
+
+Det sparade läget måste fortfarande skapas manuellt. Det behöver en verifierad tur, aktiva Pokémon, HP, fält- och dragstatus och konkreta scenarier för dolda set. Replaykopplingen tolkar inte OCR-text och återskapar inte ett läge eller en tidigare tur från video. Körningen sker lokalt efter matchen.
+
+För ett beslut som förutsätter avläst evidens kan replaykontexten ange `requireEvidence: true` och `decisionMediaTimeSeconds`. Då krävs att de listade bekräftelserna går att använda. En manuellt kontrollerad tur för en rad med okänd tur anges som `confirmedTurn` på bekräftelsen. En HP-rad måste gälla samma panel som den bekräftade platsen. För en batch som delar registreringstid stänger mediagränsen ute senare videorader. Ange även `matchId` när inspelningen har ett sådant.
+
+### Speed och setstatistik
+
+En `speed-order`-bekräftelse knyter en jämförelse till en observerad `match_event` på beslutsturen. Den som granskat replayen behöver fastställa båda identiteterna, att båda tillhörde samma ordningsgrupp och att ordningen bestämdes av oförändrad Speed med en slumpad ordning vid lika Speed. För en Drizzle-jämförelse måste det exempelvis vara samma samtidiga inträde, båda förmågorna måste vara kända och den första regnaktiveringen måste gå att attribuera. Showdown kan visa bara väderkällan som satte regnet först.
+
+```json
+{
+  "recordId": "confirmed-order",
+  "kind": "speed-order",
+  "side": "p2",
+  "slot": 1,
+  "species": "Pelipper",
+  "comparedTo": { "side": "p1", "slot": 1, "species": "Gholdengo" },
+  "context": "unmodified-speed",
+  "relation": "before"
+}
+```
+
+Använd jämförelsen enbart när prioritet, Trick Room, Speed-modifierare som Tailwind eller Choice Scarf, och andra effekter på ordningen har uteslutits för observationen. En bekräftad ordning multiplicerar vikten för hela setet med 1 om den följer Speed, 0,5 vid lika Speed och 0 om ordningen är omöjlig. En rad med missad täckning används inte. JSON-rapporten visar varje jämförelse i `replay.speedEvidence` och de kvarvarande scenariernas omodifierade Speed, effektiva Speed och Showdowns ordningsvärde vid lika prioritet i `search.speedByScenario`. Kör regressionen med `bun test test/replay.test.ts` efter `bun run build:sim`.
+
+Katalogimportens `coverageBySpecies` visar hur många poster per art som har kompletta set respektive saknar uppgifter. Vikterna för kompletta set summerar till 1 inom den kompletta delen för varje art. Showdex [Bakedex-katalog](https://raw.githubusercontent.com/doshidak/bakedex/master/public/v1/buns) märker sitt Champions VGC-användningspaket som Reg M-B. Därtill redovisas moves, items, abilities och Nature/SP-spreads i egna fördelningar. En sådan fördelning ger underlag för kandidater och öppet deklarerade modellvikter. För att märka vikter som observerade setfrekvenser krävs gemensamma frekvenser för hela set i Reg M-D.
+
+## Lagval från team preview
+
+```powershell
+bun run preview -- --input examples/preview.json --policy-seed 96 --point-tolerance 8
+```
+
+Indata innehåller egna sex kompletta set, synliga motståndare i `visible` och en eller flera viktade hypoteser med sex lagliga set. Om färre än sex motståndare syns ligger de synliga först i varje hypotes i samma ordning som i `visible`. Varje synlig post kan även ange bekräftade drag, item eller ability. Återstående platser är antaganden. Lagen valideras av Showdown.
+
+Rapporten rangordnar 360 ordnade fyror. De två första i ett `team 1234`-protokoll blir leads i angivna fältplatser. De två sista får egna reservindex, som används vid byten och automatval. Leadplatsen avgör hur mål adresseras. Previewheuristiken ger samma poäng vid byte av ordningen inom ett par. Den väger typmatchning, dragens styrka och träffsäkerhet, STAB och Showdowns värden för anfallsstat, försvarsstat och omodifierad Speed. Förmågor, items och dynamiska fälteffekter ingår ännu inte i previewpoängen. Hypoteserna hålls hela. Förväntat värde använder en likformig motståndarpolicy över lagliga ordningar och den robusta poängen tar det sämsta svaret bland hypoteserna.
+
+## Lottning
+
+```powershell
+bun run analyze -- --input examples/speed.json --seed 42 --policy-seed 96 --point-tolerance 16 --json
+```
+
+`--policy-seed` styr endast lottningen av rapportens rekommendation. `--seed` styr sökningens simuleringar. Sökning med `--allow-reserves` kan även analysera frivilliga byten, tvingade ersättare och Mega Evolution i ett sparat beslutsläge. Fullständiga listor kan kräva en högre nodbudget. Rapporten visar vikterna, det dragna valet och poängskillnaden mot det rena maximinvalet. För draganalysen värderas dessutom den lottade fördelningen och jämförs med blandad maximin under samma dolda setmodell.
+
+Med modellens heuristiska poäng styrs urvalet av `--point-tolerance` och valfri `--relative-limit`. Den senare begränsar tappet som andel av absolutbeloppet av bästa poängen. Om du har externt kalibrerade sannolikheter för den aktuella positionen kan du ange `--calibration` med en JSON-fil innehållande `schemaVersion: 1`, `source` och `probabilities` per exakt protokoll. Då används `--win-floor`, med standardvärdet 0,10, och relativ gräns räknas mot bästa sannolikhet. Coachen skapar inga kalibrerade vinstsannolikheter. Om filtret lämnar fördelningen tom visas bästa lagliga alternativ som varning och ingen lottning görs.
+
+## Parallellt självspel och policytest
+
+```powershell
+bun run build:sim
+bun run tools/experiment.ts --workers 3 --development-pairs 8 --holdout-pairs 16 --seed 58112 --log runs/paired-example.jsonl
+bun test
+```
+
+Varje par använder samma lag och stridsfrö med policyerna på varsin sida i de två matcherna. Policyfröna har egna strömmar. I experimentet lottas hela lagplaner, drag, byten och tvingade ersättare. Samma enklare team-preview-policy används av båda sidor utifrån deras egna lag. En ensam skrivare samlar resultaten efter par-ID i en ny JSONL-fil. Loggen innehåller lag, val och vikter per runda samt Showdowns händelser.
+
+Utveckling rangordnar kandidatpolicyer med genomsnittlig matchpoäng minus L2-straff mot frysta exponentpolicyer 1 och 4,8. Använd `--regularization` för styrkan och `--policies` för en egen JSON-array med kandidatvikter. Varje kandidat har `name`, `exponent` och valfria `intercept`, `penalty`, `switchBias`, `megaBias`, `interaction` och `temperature`. Gränsvärden kontrolleras vid start. Efter urval körs bara den valda kandidaten på en annan fröström och en disjunkt uppsättning basarter, så lag och set hålls isär. Försöket stannar vid den förvalda budgeten. Avkortade par redovisas separat. Intervallen bygger på parpoäng och beskriver osäkerheten i den genererade testfördelningen.

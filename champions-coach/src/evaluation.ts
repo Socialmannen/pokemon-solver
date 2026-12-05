@@ -17,7 +17,9 @@ function average(team: Position['p1'], score: (mon: Position['p1'][number]) => n
 export function evaluatePosition(position: Position, perspective: 'p1' | 'p2'): ScoreParts {
   const own = perspective === 'p1' ? position.p1 : position.p2;
   const foe = perspective === 'p1' ? position.p2 : position.p1;
-  const material = clamp(sideMaterial(own) - sideMaterial(foe));
+  const opponent = perspective === 'p1' ? 'p2' : 'p1';
+  const material = clamp(sideMaterial([...own, ...(position.reserves?.[perspective] ?? [])]) -
+    sideMaterial([...foe, ...(position.reserves?.[opponent] ?? [])]));
   const koRate = (team: Position['p1'], targets: Position['p1']) => average(team, attacker => {
     if (!attacker.alive || attacker.moves?.length === 0) return 0;
     const threats = targets.filter(target => target.alive && target.hp / Math.max(1, target.maxHp) <= 0.25).length;

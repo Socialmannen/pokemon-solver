@@ -1,13 +1,14 @@
 import { Battle, PRNG } from 'pokemon-showdown';
-import { enumerateChoices, otherSide, sampleChoice, type Player } from './choices';
+import { applyContinuationWeights, enumerateChoices, enumerateReplacements, otherSide, sampleChoice, type Player } from './choices';
 import type { Position, SetHypothesis } from './types';
 
-export type Choice = { id: string; protocol: string; weight: number };
+export type Choice = { id: string; protocol: string; weight: number; policyPenalty?: number };
 export type SnapshotScenario = { setId: string; battle: unknown; opponentChoices?: Choice[] };
 export type SearchInput = {
   player: Player; ownChoices?: Choice[]; scenarios: SnapshotScenario[];
   timeMs: number; nodeBudget: number; minSamples: number; seed: number;
   maxDepth?: number; tactical?: boolean; expectedFormat?: string; hypotheses?: SetHypothesis[];
+  allowReserves?: boolean;
 };
 export type SearchRow = {
   ownPair: string; ownProtocol: string; opponentReply: string; replyProtocol: string;
@@ -32,8 +33,8 @@ function restore(snapshot: unknown): Battle {
   return Battle.fromJSON(structuredClone(snapshot));
 }
 
-function sideState(side: any): Position['p1'] {
-  return side.active.map((pokemon: any) => pokemon ? ({
+function sideState(pokemonList: any[]): Position['p1'] {
+  return pokemonList.map((pokemon: any) => pokemon ? ({
     species: pokemon.species.name,
     hp: pokemon.hp,
     maxHp: pokemon.maxhp,
@@ -42,10 +43,12 @@ function sideState(side: any): Position['p1'] {
   }) : ({ species: '', hp: 0, maxHp: 1, alive: false }));
 }
 
-function positionFromBattle(battle: Battle): Position {
+function positionFromBattle(battle: Battle, allowReserves?: boolean): Position {
+  const reserveState = (side: any) => sideState(side.pokemon.filter((pokemon: any) => !side.active.includes(pokemon)));
   return {
-    p1: sideState(battle.p1),
-    p2: sideState(battle.p2),
+    p1: sideState(battle.p1.active),
+    p2: sideState(battle.p2.active),
+    reserves: allowReserves ? { p1: reserveState(battle.p1), p2: reserveState(battle.p2) } : undefined,
     speedIncludesTailwind: true,
     field: {
       trickRoomTurns: battle.field.pseudoWeather.trickroom?.duration ?? 0,
@@ -55,12 +58,18 @@ function positionFromBattle(battle: Battle): Position {
   };
 }
 
-function playTurn(battle: Battle, p1: string, p2: string) {
-  const turn = battle.turn;
+function applyRequest(battle: Battle, p1: string, p2: string) {
+  if (!p1 && !p2) throw new Error('No actionable Showdown request');
   battle.sentLogPos = battle.log.length;
-  if (!battle.choose('p1', p1)) throw new Error('Showdown rejected p1 choice: ' + p1);
-  if (!battle.choose('p2', p2)) throw new Error('Showdown rejected p2 choice: ' + p2);
-  if (!battle.ended && battle.turn === turn) throw new Error('Unsupported request during the turn: ' + battle.requestState);
+  if (p1 && !battle.choose('p1', p1)) throw new Error('Showdown rejected p1 choice: ' + p1);
+  if (p2 && !battle.choose('p2', p2)) throw new Error('Showdown rejected p2 choice: ' + p2);
+}
+
+function choicesAtRequest(battle: Battle, player: Player, allowReserves?: boolean): Choice[] {
+  const request = battle[player].requestState;
+  if (allowReserves && request === 'switch') return enumerateReplacements(battle, player);
+  if (allowReserves && request === '') return [{ id: 'Wait', protocol: '', weight: 1 }];
+  return enumerateChoices(battle, player, allowReserves, allowReserves);
 }
 
 function terminalScore(battle: Battle, player: Player): number | undefined {
@@ -99,15 +108,19 @@ export function searchOneTurn(input: SearchInput, setWeights: Map<string, number
       throw new Error('Snapshot format mismatch for ' + scenario.setId);
     }
     for (const player of ['p1', 'p2'] as const) {
-      if (battle[player].requestState !== 'move' || battle[player].choice.actions.length ||
-          battle[player].active.length !== 2 || battle[player].pokemon.some((pokemon: any) => !pokemon.fainted && !battle[player].active.includes(pokemon))) {
-        throw new Error('Expected an open doubles move request with no living reserves: ' + scenario.setId);
+      const side = battle[player];
+      const restricted = side.requestState !== 'move' || side.pokemon.some((pokemon: any) => !pokemon.fainted && !side.active.includes(pokemon));
+      const expanded = !['move', 'switch', ''].includes(side.requestState) || (player === input.player && !side.requestState);
+      if ((input.allowReserves ? expanded : restricted) || side.choice.actions.length || side.active.length !== 2) {
+        throw new Error(input.allowReserves ? 'Expected an open doubles move or replacement request: ' + scenario.setId :
+          'Expected an open doubles move request with no living reserves: ' + scenario.setId);
       }
     }
     const hypothesis = input.hypotheses?.find(set => set.id === scenario.setId);
     if (hypothesis) {
       const id = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '');
-      const opponents = battle[otherSide(input.player)].active.filter(Boolean);
+      const opponent = battle[otherSide(input.player)];
+      const opponents = (input.allowReserves ? opponent.pokemon : opponent.active).filter(Boolean);
       for (const profile of [hypothesis, ...(hypothesis.partner ? [hypothesis.partner] : [])]) {
         const pokemon = opponents.find((opponent: any) => id(opponent.set.species) === id(profile.species));
         const set = pokemon?.set;
@@ -136,8 +149,20 @@ export function searchOneTurn(input: SearchInput, setWeights: Map<string, number
     sharedObservation = observation;
     return {
       scenario,
-      own: input.ownChoices ?? enumerateChoices(battle, input.player),
-      replies: scenario.opponentChoices ?? enumerateChoices(battle, otherSide(input.player)),
+      speed: {
+        setId: scenario.setId,
+        probability: setWeights.get(scenario.setId)!,
+        trickRoom: Boolean(battle.field.getPseudoWeather('trickroom')),
+        pokemon: (['p1', 'p2'] as const).flatMap(side => battle[side].active.flatMap((pokemon: any, index: number) =>
+          pokemon && !pokemon.fainted ? [{
+            side, slot: index + 1, species: pokemon.species.name as string,
+            unmodified: pokemon.getStat('spe', true, true) as number,
+            effective: pokemon.getStat('spe') as number,
+            samePriorityOrder: pokemon.getActionSpeed() as number,
+          }] : [])),
+      },
+      own: input.ownChoices ?? choicesAtRequest(battle, input.player, input.allowReserves),
+      replies: scenario.opponentChoices ?? applyContinuationWeights(choicesAtRequest(battle, otherSide(input.player), input.allowReserves)),
     };
   });
   const ownChoices = (catalogs[0]?.own ?? []).filter(choice =>
@@ -167,33 +192,45 @@ export function searchOneTurn(input: SearchInput, setWeights: Map<string, number
       p2: new PRNG(seedWords(input.seed ^ 0x71d81203, sample)),
     };
     const continuation = (player: Player) => sampleChoice(
-      enumerateChoices(battle, player), policies[player].random(), false,
+      choicesAtRequest(battle, player, input.allowReserves), policies[player].random(), false,
     ).protocol;
+    const advance = (p1: string, p2: string) => {
+      applyRequest(battle, p1, p2);
+      attempted++;
+      if (!input.allowReserves && !battle.ended && battle.requestState !== 'move') {
+        throw new Error('Unsupported request during the turn: ' + battle.requestState);
+      }
+      while (!battle.ended && battle.requestState === 'switch') {
+        if (!canPlay()) return false;
+        applyRequest(battle, continuation('p1'), continuation('p2'));
+        attempted++;
+      }
+      return true;
+    };
     for (let ply = 0; ply < depth; ply++) {
       if (!canPlay()) return undefined;
       const p1 = ply ? continuation('p1') : input.player === 'p1' ? branch.own.protocol : branch.reply.protocol;
       const p2 = ply ? continuation('p2') : input.player === 'p2' ? branch.own.protocol : branch.reply.protocol;
-      playTurn(battle, p1, p2);
-      attempted++;
+      if (!advance(p1, p2)) return undefined;
       deepest = Math.max(deepest, ply + 1);
       const terminal = terminalScore(battle, input.player);
       if (terminal !== undefined) return terminal;
     }
 
-    const position = positionFromBattle(battle);
+    const position = positionFromBattle(battle, input.allowReserves);
     if (!input.tactical) return evaluate(position, input.player).total;
 
     if (!canPlay()) return undefined;
     const p1 = continuation('p1');
     const p2 = continuation('p2');
     const logStart = battle.log.length;
-    playTurn(battle, p1, p2);
-    attempted++;
+    if (!advance(p1, p2)) return undefined;
     const score = evaluate(position, input.player);
     const foe = otherSide(input.player);
     const surviving = (team: Position['p1']) => team.filter(pokemon => pokemon.alive).length;
-    const after = positionFromBattle(battle);
-    const knockouts = (player: Player) => surviving(position[player]) - surviving(after[player]);
+    const after = positionFromBattle(battle, input.allowReserves);
+    const knockouts = (player: Player) => surviving([...position[player], ...(position.reserves?.[player] ?? [])]) -
+      surviving([...after[player], ...(after.reserves?.[player] ?? [])]);
     const koThreat = (knockouts(foe) - knockouts(input.player)) / 2;
     const log = battle.log.slice(logStart);
     const actionAbility = countActions(log, input.player) - countActions(log, foe);
@@ -239,11 +276,9 @@ export function searchOneTurn(input: SearchInput, setWeights: Map<string, number
   })) : [];
   return {
     rows, completed: best.samples * branches.length, simulatedTurns: attempted, committedTurns: committed,
+    speedByScenario: catalogs.map(catalog => catalog.speed),
     attempted, elapsedMs: Math.round(performance.now() - started), firstRoundComplete: best.samples > 0,
     minimumSamplesComplete: best.samples >= input.minSamples,
     depth: best.depth, deepest, samplesPerBranch: best.samples, totalBranches: branches.length,
   };
 }
-
-
-

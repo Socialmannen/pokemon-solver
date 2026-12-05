@@ -1,0 +1,3664 @@
+{
+  "schemaVersion": 1,
+  "format": "[Gen 9 Champions] VGC 2026 Reg M-D",
+  "simulatorRevision": "7aa073fb2e466ad984fa24619312f87e42543a46",
+  "dataSource": {
+    "name": "Synthetic replay regression",
+    "period": "fixture only",
+    "checksum": "not-usage-data"
+  },
+  "player": "p1",
+  "opponentSets": [
+    {
+      "species": "Pelipper",
+      "ability": "Drizzle",
+      "item": "Damp Rock",
+      "moves": [
+        "Weather Ball",
+        "Tailwind",
+        "Protect",
+        "Hurricane"
+      ],
+      "nature": "Hardy",
+      "level": 50,
+      "id": "pelipper-drizzle",
+      "evs": {
+        "hp": 2,
+        "spa": 32,
+        "spe": 0
+      },
+      "weight": 0.5,
+      "effectiveSpeed": 85
+    },
+    {
+      "species": "Pelipper",
+      "ability": "Keen Eye",
+      "item": "Damp Rock",
+      "moves": [
+        "Weather Ball",
+        "Tailwind",
+        "Protect",
+        "Hurricane"
+      ],
+      "nature": "Hardy",
+      "level": 50,
+      "id": "pelipper-keen-eye",
+      "evs": {
+        "hp": 2,
+        "spa": 32,
+        "spe": 0
+      },
+      "weight": 0.5,
+      "effectiveSpeed": 85
+    }
+  ],
+  "evidence": [],
+  "position": {
+    "p1": [
+      {
+        "species": "Gholdengo",
+        "hp": 1,
+        "maxHp": 100,
+        "alive": true
+      },
+      {
+        "species": "Incineroar",
+        "hp": 1,
+        "maxHp": 100,
+        "alive": true
+      }
+    ],
+    "p2": [
+      {
+        "species": "Pelipper",
+        "hp": 1,
+        "maxHp": 100,
+        "alive": true
+      },
+      {
+        "species": "Raichu",
+        "hp": 1,
+        "maxHp": 100,
+        "alive": true
+      }
+    ],
+    "field": {
+      "trickRoomTurns": 0,
+      "tailwindTurnsP1": 0,
+      "tailwindTurnsP2": 0
+    }
+  },
+  "search": {
+    "ownChoices": [
+      {
+        "id": "Thunderbolt + Throat Chop",
+        "protocol": "move 1 1, move 1 1",
+        "weight": 1
+      },
+      {
+        "id": "Protect + Throat Chop",
+        "protocol": "move 2, move 1 1",
+        "weight": 1
+      }
+    ],
+    "scenarios": [
+      {
+        "setId": "pelipper-drizzle",
+        "effectiveSpeed": 85,
+        "ownSpeed": 107,
+        "battle": {
+          "sentRequests": false,
+          "debugMode": false,
+          "forceRandomChance": null,
+          "strictChoices": false,
+          "formatData": {
+            "id": "gen9championsvgc2026regmd",
+            "effectOrder": 0
+          },
+          "gameType": "doubles",
+          "activePerHalf": 2,
+          "prngSeed": "1,2,3,4",
+          "rated": false,
+          "reportExactHP": false,
+          "reportPercentages": false,
+          "supportCancel": true,
+          "faintQueue": [],
+          "inputLog": [
+            ">start {\"formatid\":\"gen9championsvgc2026regmd\",\"seed\":\"1,2,3,4\"}",
+            ">player p1 {\"name\":\"Daniel\",\"team\":\"Gholdengo||Leftovers|GoodasGold|Thunderbolt,Protect,ShadowBall,MakeItRain|Hardy|32,,,31,,3|N|||50|]Incineroar||SitrusBerry|Intimidate|ThroatChop,FakeOut,FlareBlitz,Protect|Careful|32,2,,,32,||||50|]Garchomp|||RoughSkin|Earthquake,Protect|Hardy|32,,,,,32||||50|]Salamence|||Intimidate|DragonClaw,Protect|Hardy|32,,,,,32||||50|]Scizor|||Technician|BulletPunch,Protect|Hardy|32,,,,,32||||50|]Corviknight|||Pressure|BraveBird,Protect|Hardy|32,,,,,32||||50|\"}",
+            ">player p2 {\"name\":\"Opponent\",\"team\":\"Pelipper||DampRock|Drizzle|WeatherBall,Tailwind,Protect,Hurricane|Hardy|2,,,32,,||||50|]Raichu||LifeOrb|Static|NastyPlot,Thunderbolt,Protect,Nuzzle|Hardy|32,,,32,,2||||50|]Garchomp|||RoughSkin|Earthquake,Protect|Hardy|32,,,,,32||||50|]Salamence|||Intimidate|DragonClaw,Protect|Hardy|32,,,,,32||||50|]Scizor|||Technician|BulletPunch,Protect|Hardy|32,,,,,32||||50|]Corviknight|||Pressure|BraveBird,Protect|Hardy|32,,,,,32||||50|\"}",
+            ">p1 team 1, 2, 3, 4",
+            ">p2 team 1, 2, 3, 4"
+          ],
+          "messageLog": [],
+          "sentLogPos": 0,
+          "sentEnd": false,
+          "requestState": "move",
+          "turn": 4,
+          "switchRequestsThisTurn": 0,
+          "midTurn": false,
+          "started": true,
+          "ended": false,
+          "effect": {
+            "id": ""
+          },
+          "effectState": {
+            "id": "",
+            "effectOrder": 0
+          },
+          "event": {
+            "id": ""
+          },
+          "events": null,
+          "eventDepth": 0,
+          "activeMove": null,
+          "activePokemon": null,
+          "activeTarget": null,
+          "lastMove": null,
+          "lastMoveLine": -1,
+          "lastSuccessfulMoveThisTurn": null,
+          "lastDamage": 0,
+          "effectOrder": 8,
+          "quickClawRoll": false,
+          "speedOrder": [
+            3,
+            0,
+            1,
+            2
+          ],
+          "field": {
+            "weather": "raindance",
+            "weatherState": {
+              "id": "raindance",
+              "effectOrder": 0,
+              "source": "[Pokemon:p2a]",
+              "sourceSlot": "p2a",
+              "duration": 4
+            },
+            "terrain": "",
+            "terrainState": {
+              "id": "",
+              "effectOrder": 0
+            },
+            "pseudoWeather": {}
+          },
+          "sides": [
+            {
+              "foe": "[Side:p2]",
+              "allySide": null,
+              "lastSelectedMove": "nomove",
+              "lastSelectedMoveSlot": 0,
+              "lastEnemySelectedMove": "nomove",
+              "id": "p1",
+              "n": 0,
+              "name": "Daniel",
+              "avatar": "",
+              "pokemonLeft": 2,
+              "active": [
+                "[Pokemon:p1a]",
+                "[Pokemon:p1b]"
+              ],
+              "faintedLastTurn": null,
+              "faintedThisTurn": null,
+              "totalFainted": 0,
+              "zMoveUsed": false,
+              "dynamaxUsed": true,
+              "sideConditions": {},
+              "slotConditions": [
+                {},
+                {}
+              ],
+              "lastMove": null,
+              "lastEnemyMove": null,
+              "pokemon": [
+                {
+                  "m": {},
+                  "baseSpecies": "[Species:gholdengo]",
+                  "species": "[Species:gholdengo]",
+                  "speciesState": {
+                    "id": "gholdengo",
+                    "effectOrder": 0
+                  },
+                  "gender": "",
+                  "dynamaxLevel": 10,
+                  "gigantamax": false,
+                  "moveSlots": [
+                    {
+                      "move": "Thunderbolt",
+                      "id": "thunderbolt",
+                      "pp": 16,
+                      "maxpp": 16,
+                      "target": "normal",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Protect",
+                      "id": "protect",
+                      "pp": 8,
+                      "maxpp": 8,
+                      "target": "self",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Shadow Ball",
+                      "id": "shadowball",
+                      "pp": 16,
+                      "maxpp": 16,
+                      "target": "normal",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Make It Rain",
+                      "id": "makeitrain",
+                      "pp": 8,
+                      "maxpp": 8,
+                      "target": "allAdjacentFoes",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    }
+                  ],
+                  "ppUps": [
+                    3,
+                    3,
+                    3,
+                    3
+                  ],
+                  "position": 0,
+                  "details": "Gholdengo, L50",
+                  "status": "",
+                  "statusState": {
+                    "id": "",
+                    "effectOrder": 0
+                  },
+                  "volatiles": {},
+                  "hpType": "Dark",
+                  "hpPower": 60,
+                  "baseHpType": "Dark",
+                  "baseHpPower": 60,
+                  "baseStoredStats": {
+                    "hp": 194,
+                    "atk": 80,
+                    "def": 115,
+                    "spa": 184,
+                    "spd": 111,
+                    "spe": 107
+                  },
+                  "storedStats": {
+                    "atk": 80,
+                    "def": 115,
+                    "spa": 184,
+                    "spd": 111,
+                    "spe": 107
+                  },
+                  "boosts": {
+                    "atk": 0,
+                    "def": 0,
+                    "spa": 0,
+                    "spd": 0,
+                    "spe": 0,
+                    "accuracy": 0,
+                    "evasion": 0
+                  },
+                  "baseAbility": "goodasgold",
+                  "ability": "goodasgold",
+                  "abilityState": {
+                    "id": "goodasgold",
+                    "target": "[Pokemon:p1a]",
+                    "effectOrder": 0
+                  },
+                  "item": "leftovers",
+                  "itemState": {
+                    "id": "leftovers",
+                    "target": "[Pokemon:p1a]",
+                    "effectOrder": 1
+                  },
+                  "lastItem": "",
+                  "usedItemThisTurn": false,
+                  "ateBerry": false,
+                  "itemKnockedOff": false,
+                  "trapped": false,
+                  "maybeTrapped": false,
+                  "maybeDisabled": false,
+                  "maybeLocked": false,
+                  "illusion": null,
+                  "transformed": false,
+                  "fainted": false,
+                  "faintQueued": false,
+                  "subFainted": null,
+                  "formeRegression": false,
+                  "types": [
+                    "Steel",
+                    "Ghost"
+                  ],
+                  "baseTypes": [
+                    "Steel",
+                    "Ghost"
+                  ],
+                  "addedType": "",
+                  "knownType": true,
+                  "apparentType": "Steel/Ghost",
+                  "teraType": "Steel",
+                  "switchFlag": false,
+                  "forceSwitchFlag": false,
+                  "pursuitActivated": false,
+                  "skipPursuit": false,
+                  "newlySwitched": false,
+                  "beingCalledBack": false,
+                  "lastMove": null,
+                  "lastMoveEncore": null,
+                  "lastMoveUsed": null,
+                  "moveThisTurn": "",
+                  "statsRaisedThisTurn": false,
+                  "statsLoweredThisTurn": false,
+                  "hurtThisTurn": null,
+                  "lastDamage": 0,
+                  "attackedBy": [],
+                  "timesAttacked": 0,
+                  "isActive": true,
+                  "activeTurns": 1,
+                  "activeMoveActions": 0,
+                  "previouslySwitchedIn": 1,
+                  "truantTurn": false,
+                  "bondTriggered": false,
+                  "heroMessageDisplayed": false,
+                  "swordBoost": false,
+                  "shieldBoost": false,
+                  "syrupTriggered": false,
+                  "stellarBoostedTypes": [],
+                  "isStarted": true,
+                  "duringMove": false,
+                  "weighthg": 300,
+                  "speed": 107,
+                  "canMegaEvo": null,
+                  "canUltraBurst": null,
+                  "canGigantamax": null,
+                  "canTerastallize": null,
+                  "maxhp": 194,
+                  "baseMaxhp": 194,
+                  "hp": 1,
+                  "set": {
+                    "species": "Gholdengo",
+                    "ability": "Good as Gold",
+                    "item": "Leftovers",
+                    "moves": [
+                      "Thunderbolt",
+                      "Protect",
+                      "Shadow Ball",
+                      "Make It Rain"
+                    ],
+                    "nature": "Hardy",
+                    "evs": {
+                      "hp": 32,
+                      "spa": 31,
+                      "spe": 3,
+                      "atk": 0,
+                      "def": 0,
+                      "spd": 0
+                    },
+                    "level": 50,
+                    "name": "Gholdengo",
+                    "ivs": {
+                      "hp": 31,
+                      "atk": 31,
+                      "def": 31,
+                      "spa": 31,
+                      "spd": 31,
+                      "spe": 31
+                    },
+                    "gender": "N"
+                  }
+                },
+                {
+                  "m": {},
+                  "baseSpecies": "[Species:incineroar]",
+                  "species": "[Species:incineroar]",
+                  "speciesState": {
+                    "id": "incineroar",
+                    "effectOrder": 0
+                  },
+                  "gender": "M",
+                  "dynamaxLevel": 10,
+                  "gigantamax": false,
+                  "moveSlots": [
+                    {
+                      "move": "Throat Chop",
+                      "id": "throatchop",
+                      "pp": 16,
+                      "maxpp": 16,
+                      "target": "normal",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Fake Out",
+                      "id": "fakeout",
+                      "pp": 12,
+                      "maxpp": 12,
+                      "target": "normal",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Flare Blitz",
+                      "id": "flareblitz",
+                      "pp": 16,
+                      "maxpp": 16,
+                      "target": "normal",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Protect",
+                      "id": "protect",
+                      "pp": 8,
+                      "maxpp": 8,
+                      "target": "self",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    }
+                  ],
+                  "ppUps": [
+                    3,
+                    3,
+                    3,
+                    3
+                  ],
+                  "position": 1,
+                  "details": "Incineroar, L50, M",
+                  "status": "",
+                  "statusState": {
+                    "id": "",
+                    "effectOrder": 0
+                  },
+                  "volatiles": {},
+                  "hpType": "Dark",
+                  "hpPower": 60,
+                  "baseHpType": "Dark",
+                  "baseHpPower": 60,
+                  "baseStoredStats": {
+                    "hp": 202,
+                    "atk": 137,
+                    "def": 110,
+                    "spa": 90,
+                    "spd": 156,
+                    "spe": 80
+                  },
+                  "storedStats": {
+                    "atk": 137,
+                    "def": 110,
+                    "spa": 90,
+                    "spd": 156,
+                    "spe": 80
+                  },
+                  "boosts": {
+                    "atk": 0,
+                    "def": 0,
+                    "spa": 0,
+                    "spd": 0,
+                    "spe": 0,
+                    "accuracy": 0,
+                    "evasion": 0
+                  },
+                  "baseAbility": "intimidate",
+                  "ability": "intimidate",
+                  "abilityState": {
+                    "id": "intimidate",
+                    "target": "[Pokemon:p1b]",
+                    "effectOrder": 2
+                  },
+                  "item": "sitrusberry",
+                  "itemState": {
+                    "id": "sitrusberry",
+                    "target": "[Pokemon:p1b]",
+                    "effectOrder": 3
+                  },
+                  "lastItem": "",
+                  "usedItemThisTurn": false,
+                  "ateBerry": false,
+                  "itemKnockedOff": false,
+                  "trapped": false,
+                  "maybeTrapped": false,
+                  "maybeDisabled": false,
+                  "maybeLocked": false,
+                  "illusion": null,
+                  "transformed": false,
+                  "fainted": false,
+                  "faintQueued": false,
+                  "subFainted": null,
+                  "formeRegression": false,
+                  "types": [
+                    "Fire",
+                    "Dark"
+                  ],
+                  "baseTypes": [
+                    "Fire",
+                    "Dark"
+                  ],
+                  "addedType": "",
+                  "knownType": true,
+                  "apparentType": "Fire/Dark",
+                  "teraType": "Fire",
+                  "switchFlag": false,
+                  "forceSwitchFlag": false,
+                  "pursuitActivated": false,
+                  "skipPursuit": false,
+                  "newlySwitched": false,
+                  "beingCalledBack": false,
+                  "lastMove": null,
+                  "lastMoveEncore": null,
+                  "lastMoveUsed": null,
+                  "moveThisTurn": "",
+                  "statsRaisedThisTurn": false,
+                  "statsLoweredThisTurn": false,
+                  "hurtThisTurn": null,
+                  "lastDamage": 0,
+                  "attackedBy": [],
+                  "timesAttacked": 0,
+                  "isActive": true,
+                  "activeTurns": 1,
+                  "activeMoveActions": 0,
+                  "previouslySwitchedIn": 1,
+                  "truantTurn": false,
+                  "bondTriggered": false,
+                  "heroMessageDisplayed": false,
+                  "swordBoost": false,
+                  "shieldBoost": false,
+                  "syrupTriggered": false,
+                  "stellarBoostedTypes": [],
+                  "isStarted": true,
+                  "duringMove": false,
+                  "weighthg": 830,
+                  "speed": 80,
+                  "canMegaEvo": null,
+                  "canUltraBurst": null,
+                  "canGigantamax": null,
+                  "canTerastallize": null,
+                  "maxhp": 202,
+                  "baseMaxhp": 202,
+                  "hp": 1,
+                  "set": {
+                    "species": "Incineroar",
+                    "ability": "Intimidate",
+                    "item": "Sitrus Berry",
+                    "moves": [
+                      "Throat Chop",
+                      "Fake Out",
+                      "Flare Blitz",
+                      "Protect"
+                    ],
+                    "nature": "Careful",
+                    "evs": {
+                      "hp": 32,
+                      "atk": 2,
+                      "spd": 32,
+                      "def": 0,
+                      "spe": 0,
+                      "spa": 0
+                    },
+                    "level": 50,
+                    "name": "Incineroar",
+                    "ivs": {
+                      "hp": 31,
+                      "atk": 31,
+                      "def": 31,
+                      "spa": 31,
+                      "spd": 31,
+                      "spe": 31
+                    },
+                    "gender": ""
+                  }
+                },
+                {
+                  "m": {},
+                  "baseSpecies": "[Species:garchomp]",
+                  "species": "[Species:garchomp]",
+                  "speciesState": {
+                    "id": "garchomp",
+                    "effectOrder": 0
+                  },
+                  "gender": "F",
+                  "dynamaxLevel": 10,
+                  "gigantamax": false,
+                  "moveSlots": [
+                    {
+                      "move": "Earthquake",
+                      "id": "earthquake",
+                      "pp": 12,
+                      "maxpp": 12,
+                      "target": "allAdjacent",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Protect",
+                      "id": "protect",
+                      "pp": 8,
+                      "maxpp": 8,
+                      "target": "self",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    }
+                  ],
+                  "ppUps": [
+                    3,
+                    3
+                  ],
+                  "position": 2,
+                  "details": "Garchomp, L50, F",
+                  "status": "",
+                  "statusState": {
+                    "id": "",
+                    "effectOrder": 0
+                  },
+                  "volatiles": {},
+                  "hpType": "Dark",
+                  "hpPower": 60,
+                  "baseHpType": "Dark",
+                  "baseHpPower": 60,
+                  "baseStoredStats": {
+                    "hp": 215,
+                    "atk": 150,
+                    "def": 115,
+                    "spa": 100,
+                    "spd": 105,
+                    "spe": 154
+                  },
+                  "storedStats": {
+                    "atk": 150,
+                    "def": 115,
+                    "spa": 100,
+                    "spd": 105,
+                    "spe": 154
+                  },
+                  "boosts": {
+                    "atk": 0,
+                    "def": 0,
+                    "spa": 0,
+                    "spd": 0,
+                    "spe": 0,
+                    "accuracy": 0,
+                    "evasion": 0
+                  },
+                  "baseAbility": "roughskin",
+                  "ability": "roughskin",
+                  "abilityState": {
+                    "id": "roughskin",
+                    "target": "[Pokemon:p1c]",
+                    "effectOrder": 0
+                  },
+                  "item": "",
+                  "itemState": {
+                    "id": "",
+                    "target": "[Pokemon:p1c]",
+                    "effectOrder": 0
+                  },
+                  "lastItem": "",
+                  "usedItemThisTurn": false,
+                  "ateBerry": false,
+                  "itemKnockedOff": false,
+                  "trapped": false,
+                  "maybeTrapped": false,
+                  "maybeDisabled": false,
+                  "maybeLocked": false,
+                  "illusion": null,
+                  "transformed": false,
+                  "fainted": true,
+                  "faintQueued": false,
+                  "subFainted": null,
+                  "formeRegression": false,
+                  "types": [
+                    "Dragon",
+                    "Ground"
+                  ],
+                  "baseTypes": [
+                    "Dragon",
+                    "Ground"
+                  ],
+                  "addedType": "",
+                  "knownType": true,
+                  "apparentType": "Dragon/Ground",
+                  "teraType": "Dragon",
+                  "switchFlag": false,
+                  "forceSwitchFlag": false,
+                  "pursuitActivated": false,
+                  "skipPursuit": false,
+                  "newlySwitched": true,
+                  "beingCalledBack": false,
+                  "lastMove": null,
+                  "lastMoveEncore": null,
+                  "lastMoveUsed": null,
+                  "moveThisTurn": "",
+                  "statsRaisedThisTurn": false,
+                  "statsLoweredThisTurn": false,
+                  "hurtThisTurn": null,
+                  "lastDamage": 0,
+                  "attackedBy": [],
+                  "timesAttacked": 0,
+                  "isActive": false,
+                  "activeTurns": 0,
+                  "activeMoveActions": 0,
+                  "previouslySwitchedIn": 0,
+                  "truantTurn": false,
+                  "bondTriggered": false,
+                  "heroMessageDisplayed": false,
+                  "swordBoost": false,
+                  "shieldBoost": false,
+                  "syrupTriggered": false,
+                  "stellarBoostedTypes": [],
+                  "isStarted": false,
+                  "duringMove": false,
+                  "weighthg": 950,
+                  "speed": 154,
+                  "canMegaEvo": null,
+                  "canUltraBurst": null,
+                  "canGigantamax": null,
+                  "canTerastallize": null,
+                  "maxhp": 215,
+                  "baseMaxhp": 215,
+                  "hp": 0,
+                  "set": {
+                    "species": "Garchomp",
+                    "ability": "Rough Skin",
+                    "item": "",
+                    "moves": [
+                      "Earthquake",
+                      "Protect"
+                    ],
+                    "nature": "Hardy",
+                    "evs": {
+                      "hp": 32,
+                      "spe": 32,
+                      "atk": 0,
+                      "def": 0,
+                      "spa": 0,
+                      "spd": 0
+                    },
+                    "level": 50,
+                    "name": "Garchomp",
+                    "ivs": {
+                      "hp": 31,
+                      "atk": 31,
+                      "def": 31,
+                      "spa": 31,
+                      "spd": 31,
+                      "spe": 31
+                    },
+                    "gender": ""
+                  }
+                },
+                {
+                  "m": {},
+                  "baseSpecies": "[Species:salamence]",
+                  "species": "[Species:salamence]",
+                  "speciesState": {
+                    "id": "salamence",
+                    "effectOrder": 0
+                  },
+                  "gender": "F",
+                  "dynamaxLevel": 10,
+                  "gigantamax": false,
+                  "moveSlots": [
+                    {
+                      "move": "Dragon Claw",
+                      "id": "dragonclaw",
+                      "pp": 16,
+                      "maxpp": 16,
+                      "target": "normal",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Protect",
+                      "id": "protect",
+                      "pp": 8,
+                      "maxpp": 8,
+                      "target": "self",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    }
+                  ],
+                  "ppUps": [
+                    3,
+                    3
+                  ],
+                  "position": 3,
+                  "details": "Salamence, L50, F",
+                  "status": "",
+                  "statusState": {
+                    "id": "",
+                    "effectOrder": 0
+                  },
+                  "volatiles": {},
+                  "hpType": "Dark",
+                  "hpPower": 60,
+                  "baseHpType": "Dark",
+                  "baseHpPower": 60,
+                  "baseStoredStats": {
+                    "hp": 202,
+                    "atk": 155,
+                    "def": 100,
+                    "spa": 130,
+                    "spd": 100,
+                    "spe": 152
+                  },
+                  "storedStats": {
+                    "atk": 155,
+                    "def": 100,
+                    "spa": 130,
+                    "spd": 100,
+                    "spe": 152
+                  },
+                  "boosts": {
+                    "atk": 0,
+                    "def": 0,
+                    "spa": 0,
+                    "spd": 0,
+                    "spe": 0,
+                    "accuracy": 0,
+                    "evasion": 0
+                  },
+                  "baseAbility": "intimidate",
+                  "ability": "intimidate",
+                  "abilityState": {
+                    "id": "intimidate",
+                    "target": "[Pokemon:p1d]",
+                    "effectOrder": 0
+                  },
+                  "item": "",
+                  "itemState": {
+                    "id": "",
+                    "target": "[Pokemon:p1d]",
+                    "effectOrder": 0
+                  },
+                  "lastItem": "",
+                  "usedItemThisTurn": false,
+                  "ateBerry": false,
+                  "itemKnockedOff": false,
+                  "trapped": false,
+                  "maybeTrapped": false,
+                  "maybeDisabled": false,
+                  "maybeLocked": false,
+                  "illusion": null,
+                  "transformed": false,
+                  "fainted": true,
+                  "faintQueued": false,
+                  "subFainted": null,
+                  "formeRegression": false,
+                  "types": [
+                    "Dragon",
+                    "Flying"
+                  ],
+                  "baseTypes": [
+                    "Dragon",
+                    "Flying"
+                  ],
+                  "addedType": "",
+                  "knownType": true,
+                  "apparentType": "Dragon/Flying",
+                  "teraType": "Dragon",
+                  "switchFlag": false,
+                  "forceSwitchFlag": false,
+                  "pursuitActivated": false,
+                  "skipPursuit": false,
+                  "newlySwitched": true,
+                  "beingCalledBack": false,
+                  "lastMove": null,
+                  "lastMoveEncore": null,
+                  "lastMoveUsed": null,
+                  "moveThisTurn": "",
+                  "statsRaisedThisTurn": false,
+                  "statsLoweredThisTurn": false,
+                  "hurtThisTurn": null,
+                  "lastDamage": 0,
+                  "attackedBy": [],
+                  "timesAttacked": 0,
+                  "isActive": false,
+                  "activeTurns": 0,
+                  "activeMoveActions": 0,
+                  "previouslySwitchedIn": 0,
+                  "truantTurn": false,
+                  "bondTriggered": false,
+                  "heroMessageDisplayed": false,
+                  "swordBoost": false,
+                  "shieldBoost": false,
+                  "syrupTriggered": false,
+                  "stellarBoostedTypes": [],
+                  "isStarted": false,
+                  "duringMove": false,
+                  "weighthg": 1026,
+                  "speed": 152,
+                  "canMegaEvo": null,
+                  "canUltraBurst": null,
+                  "canGigantamax": null,
+                  "canTerastallize": null,
+                  "maxhp": 202,
+                  "baseMaxhp": 202,
+                  "hp": 0,
+                  "set": {
+                    "species": "Salamence",
+                    "ability": "Intimidate",
+                    "item": "",
+                    "moves": [
+                      "Dragon Claw",
+                      "Protect"
+                    ],
+                    "nature": "Hardy",
+                    "evs": {
+                      "hp": 32,
+                      "spe": 32,
+                      "atk": 0,
+                      "def": 0,
+                      "spa": 0,
+                      "spd": 0
+                    },
+                    "level": 50,
+                    "name": "Salamence",
+                    "ivs": {
+                      "hp": 31,
+                      "atk": 31,
+                      "def": 31,
+                      "spa": 31,
+                      "spd": 31,
+                      "spe": 31
+                    },
+                    "gender": ""
+                  }
+                }
+              ],
+              "team": "1234",
+              "choice": {
+                "cantUndo": false,
+                "error": "",
+                "actions": [],
+                "forcedSwitchesLeft": 0,
+                "forcedPassesLeft": 0,
+                "zMove": false,
+                "mega": false,
+                "ultra": false,
+                "dynamax": false,
+                "terastallize": false,
+                "switchIns": []
+              }
+            },
+            {
+              "foe": "[Side:p1]",
+              "allySide": null,
+              "lastSelectedMove": "nomove",
+              "lastSelectedMoveSlot": 0,
+              "lastEnemySelectedMove": "nomove",
+              "id": "p2",
+              "n": 1,
+              "name": "Opponent",
+              "avatar": "",
+              "pokemonLeft": 2,
+              "active": [
+                "[Pokemon:p2a]",
+                "[Pokemon:p2b]"
+              ],
+              "faintedLastTurn": null,
+              "faintedThisTurn": null,
+              "totalFainted": 0,
+              "zMoveUsed": false,
+              "dynamaxUsed": true,
+              "sideConditions": {},
+              "slotConditions": [
+                {},
+                {}
+              ],
+              "lastMove": null,
+              "lastEnemyMove": null,
+              "pokemon": [
+                {
+                  "m": {},
+                  "baseSpecies": "[Species:pelipper]",
+                  "species": "[Species:pelipper]",
+                  "speciesState": {
+                    "id": "pelipper",
+                    "effectOrder": 0
+                  },
+                  "gender": "F",
+                  "dynamaxLevel": 10,
+                  "gigantamax": false,
+                  "moveSlots": [
+                    {
+                      "move": "Weather Ball",
+                      "id": "weatherball",
+                      "pp": 12,
+                      "maxpp": 12,
+                      "target": "normal",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Tailwind",
+                      "id": "tailwind",
+                      "pp": 16,
+                      "maxpp": 16,
+                      "target": "allySide",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Protect",
+                      "id": "protect",
+                      "pp": 8,
+                      "maxpp": 8,
+                      "target": "self",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Hurricane",
+                      "id": "hurricane",
+                      "pp": 12,
+                      "maxpp": 12,
+                      "target": "any",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    }
+                  ],
+                  "ppUps": [
+                    3,
+                    3,
+                    3,
+                    3
+                  ],
+                  "position": 0,
+                  "details": "Pelipper, L50, F",
+                  "status": "",
+                  "statusState": {
+                    "id": "",
+                    "effectOrder": 0
+                  },
+                  "volatiles": {},
+                  "hpType": "Dark",
+                  "hpPower": 60,
+                  "baseHpType": "Dark",
+                  "baseHpPower": 60,
+                  "baseStoredStats": {
+                    "hp": 137,
+                    "atk": 70,
+                    "def": 120,
+                    "spa": 147,
+                    "spd": 90,
+                    "spe": 85
+                  },
+                  "storedStats": {
+                    "atk": 70,
+                    "def": 120,
+                    "spa": 147,
+                    "spd": 90,
+                    "spe": 85
+                  },
+                  "boosts": {
+                    "atk": -1,
+                    "def": 0,
+                    "spa": 0,
+                    "spd": 0,
+                    "spe": 0,
+                    "accuracy": 0,
+                    "evasion": 0
+                  },
+                  "baseAbility": "drizzle",
+                  "ability": "drizzle",
+                  "abilityState": {
+                    "id": "drizzle",
+                    "target": "[Pokemon:p2a]",
+                    "effectOrder": 4
+                  },
+                  "item": "damprock",
+                  "itemState": {
+                    "id": "damprock",
+                    "target": "[Pokemon:p2a]",
+                    "effectOrder": 5
+                  },
+                  "lastItem": "",
+                  "usedItemThisTurn": false,
+                  "ateBerry": false,
+                  "itemKnockedOff": false,
+                  "trapped": false,
+                  "maybeTrapped": false,
+                  "maybeDisabled": false,
+                  "maybeLocked": false,
+                  "illusion": null,
+                  "transformed": false,
+                  "fainted": false,
+                  "faintQueued": false,
+                  "subFainted": null,
+                  "formeRegression": false,
+                  "types": [
+                    "Water",
+                    "Flying"
+                  ],
+                  "baseTypes": [
+                    "Water",
+                    "Flying"
+                  ],
+                  "addedType": "",
+                  "knownType": true,
+                  "apparentType": "Water/Flying",
+                  "teraType": "Water",
+                  "switchFlag": false,
+                  "forceSwitchFlag": false,
+                  "pursuitActivated": false,
+                  "skipPursuit": false,
+                  "newlySwitched": false,
+                  "beingCalledBack": false,
+                  "lastMove": null,
+                  "lastMoveEncore": null,
+                  "lastMoveUsed": null,
+                  "moveThisTurn": "",
+                  "statsRaisedThisTurn": false,
+                  "statsLoweredThisTurn": true,
+                  "hurtThisTurn": null,
+                  "lastDamage": 0,
+                  "attackedBy": [],
+                  "timesAttacked": 0,
+                  "isActive": true,
+                  "activeTurns": 1,
+                  "activeMoveActions": 0,
+                  "previouslySwitchedIn": 1,
+                  "truantTurn": false,
+                  "bondTriggered": false,
+                  "heroMessageDisplayed": false,
+                  "swordBoost": false,
+                  "shieldBoost": false,
+                  "syrupTriggered": false,
+                  "stellarBoostedTypes": [],
+                  "isStarted": true,
+                  "duringMove": false,
+                  "weighthg": 280,
+                  "speed": 85,
+                  "canMegaEvo": null,
+                  "canUltraBurst": null,
+                  "canGigantamax": null,
+                  "canTerastallize": null,
+                  "maxhp": 137,
+                  "baseMaxhp": 137,
+                  "hp": 1,
+                  "set": {
+                    "species": "Pelipper",
+                    "ability": "Drizzle",
+                    "item": "Damp Rock",
+                    "moves": [
+                      "Weather Ball",
+                      "Tailwind",
+                      "Protect",
+                      "Hurricane"
+                    ],
+                    "nature": "Hardy",
+                    "level": 50,
+                    "id": "pelipper-slow",
+                    "evs": {
+                      "hp": 2,
+                      "spa": 32,
+                      "spe": 0,
+                      "atk": 0,
+                      "def": 0,
+                      "spd": 0
+                    },
+                    "weight": 0.5,
+                    "name": "Pelipper",
+                    "ivs": {
+                      "hp": 31,
+                      "atk": 31,
+                      "def": 31,
+                      "spa": 31,
+                      "spd": 31,
+                      "spe": 31
+                    },
+                    "gender": ""
+                  }
+                },
+                {
+                  "m": {},
+                  "baseSpecies": "[Species:raichu]",
+                  "species": "[Species:raichu]",
+                  "speciesState": {
+                    "id": "raichu",
+                    "effectOrder": 0
+                  },
+                  "gender": "F",
+                  "dynamaxLevel": 10,
+                  "gigantamax": false,
+                  "moveSlots": [
+                    {
+                      "move": "Nasty Plot",
+                      "id": "nastyplot",
+                      "pp": 20,
+                      "maxpp": 20,
+                      "target": "self",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Thunderbolt",
+                      "id": "thunderbolt",
+                      "pp": 16,
+                      "maxpp": 16,
+                      "target": "normal",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Protect",
+                      "id": "protect",
+                      "pp": 8,
+                      "maxpp": 8,
+                      "target": "self",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Nuzzle",
+                      "id": "nuzzle",
+                      "pp": 20,
+                      "maxpp": 20,
+                      "target": "normal",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    }
+                  ],
+                  "ppUps": [
+                    3,
+                    3,
+                    3,
+                    3
+                  ],
+                  "position": 1,
+                  "details": "Raichu, L50, F",
+                  "status": "",
+                  "statusState": {
+                    "id": "",
+                    "effectOrder": 0
+                  },
+                  "volatiles": {},
+                  "hpType": "Dark",
+                  "hpPower": 60,
+                  "baseHpType": "Dark",
+                  "baseHpPower": 60,
+                  "baseStoredStats": {
+                    "hp": 167,
+                    "atk": 110,
+                    "def": 75,
+                    "spa": 142,
+                    "spd": 100,
+                    "spe": 132
+                  },
+                  "storedStats": {
+                    "atk": 110,
+                    "def": 75,
+                    "spa": 142,
+                    "spd": 100,
+                    "spe": 132
+                  },
+                  "boosts": {
+                    "atk": -1,
+                    "def": 0,
+                    "spa": 0,
+                    "spd": 0,
+                    "spe": 0,
+                    "accuracy": 0,
+                    "evasion": 0
+                  },
+                  "baseAbility": "static",
+                  "ability": "static",
+                  "abilityState": {
+                    "id": "static",
+                    "target": "[Pokemon:p2b]",
+                    "effectOrder": 6
+                  },
+                  "item": "lifeorb",
+                  "itemState": {
+                    "id": "lifeorb",
+                    "target": "[Pokemon:p2b]",
+                    "effectOrder": 7
+                  },
+                  "lastItem": "",
+                  "usedItemThisTurn": false,
+                  "ateBerry": false,
+                  "itemKnockedOff": false,
+                  "trapped": false,
+                  "maybeTrapped": false,
+                  "maybeDisabled": false,
+                  "maybeLocked": false,
+                  "illusion": null,
+                  "transformed": false,
+                  "fainted": false,
+                  "faintQueued": false,
+                  "subFainted": null,
+                  "formeRegression": false,
+                  "types": [
+                    "Electric"
+                  ],
+                  "baseTypes": [
+                    "Electric"
+                  ],
+                  "addedType": "",
+                  "knownType": true,
+                  "apparentType": "Electric",
+                  "teraType": "Electric",
+                  "switchFlag": false,
+                  "forceSwitchFlag": false,
+                  "pursuitActivated": false,
+                  "skipPursuit": false,
+                  "newlySwitched": false,
+                  "beingCalledBack": false,
+                  "lastMove": null,
+                  "lastMoveEncore": null,
+                  "lastMoveUsed": null,
+                  "moveThisTurn": "",
+                  "statsRaisedThisTurn": false,
+                  "statsLoweredThisTurn": true,
+                  "hurtThisTurn": null,
+                  "lastDamage": 0,
+                  "attackedBy": [],
+                  "timesAttacked": 0,
+                  "isActive": true,
+                  "activeTurns": 1,
+                  "activeMoveActions": 0,
+                  "previouslySwitchedIn": 1,
+                  "truantTurn": false,
+                  "bondTriggered": false,
+                  "heroMessageDisplayed": false,
+                  "swordBoost": false,
+                  "shieldBoost": false,
+                  "syrupTriggered": false,
+                  "stellarBoostedTypes": [],
+                  "isStarted": true,
+                  "duringMove": false,
+                  "weighthg": 300,
+                  "speed": 132,
+                  "canMegaEvo": null,
+                  "canUltraBurst": null,
+                  "canGigantamax": null,
+                  "canTerastallize": null,
+                  "maxhp": 167,
+                  "baseMaxhp": 167,
+                  "hp": 1,
+                  "set": {
+                    "species": "Raichu",
+                    "ability": "Static",
+                    "item": "Life Orb",
+                    "moves": [
+                      "Nasty Plot",
+                      "Thunderbolt",
+                      "Protect",
+                      "Nuzzle"
+                    ],
+                    "nature": "Hardy",
+                    "evs": {
+                      "hp": 32,
+                      "spa": 32,
+                      "spe": 2,
+                      "atk": 0,
+                      "def": 0,
+                      "spd": 0
+                    },
+                    "level": 50,
+                    "name": "Raichu",
+                    "ivs": {
+                      "hp": 31,
+                      "atk": 31,
+                      "def": 31,
+                      "spa": 31,
+                      "spd": 31,
+                      "spe": 31
+                    },
+                    "gender": ""
+                  }
+                },
+                {
+                  "m": {},
+                  "baseSpecies": "[Species:garchomp]",
+                  "species": "[Species:garchomp]",
+                  "speciesState": {
+                    "id": "garchomp",
+                    "effectOrder": 0
+                  },
+                  "gender": "M",
+                  "dynamaxLevel": 10,
+                  "gigantamax": false,
+                  "moveSlots": [
+                    {
+                      "move": "Earthquake",
+                      "id": "earthquake",
+                      "pp": 12,
+                      "maxpp": 12,
+                      "target": "allAdjacent",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Protect",
+                      "id": "protect",
+                      "pp": 8,
+                      "maxpp": 8,
+                      "target": "self",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    }
+                  ],
+                  "ppUps": [
+                    3,
+                    3
+                  ],
+                  "position": 2,
+                  "details": "Garchomp, L50, M",
+                  "status": "",
+                  "statusState": {
+                    "id": "",
+                    "effectOrder": 0
+                  },
+                  "volatiles": {},
+                  "hpType": "Dark",
+                  "hpPower": 60,
+                  "baseHpType": "Dark",
+                  "baseHpPower": 60,
+                  "baseStoredStats": {
+                    "hp": 215,
+                    "atk": 150,
+                    "def": 115,
+                    "spa": 100,
+                    "spd": 105,
+                    "spe": 154
+                  },
+                  "storedStats": {
+                    "atk": 150,
+                    "def": 115,
+                    "spa": 100,
+                    "spd": 105,
+                    "spe": 154
+                  },
+                  "boosts": {
+                    "atk": 0,
+                    "def": 0,
+                    "spa": 0,
+                    "spd": 0,
+                    "spe": 0,
+                    "accuracy": 0,
+                    "evasion": 0
+                  },
+                  "baseAbility": "roughskin",
+                  "ability": "roughskin",
+                  "abilityState": {
+                    "id": "roughskin",
+                    "target": "[Pokemon:p2c]",
+                    "effectOrder": 0
+                  },
+                  "item": "",
+                  "itemState": {
+                    "id": "",
+                    "target": "[Pokemon:p2c]",
+                    "effectOrder": 0
+                  },
+                  "lastItem": "",
+                  "usedItemThisTurn": false,
+                  "ateBerry": false,
+                  "itemKnockedOff": false,
+                  "trapped": false,
+                  "maybeTrapped": false,
+                  "maybeDisabled": false,
+                  "maybeLocked": false,
+                  "illusion": null,
+                  "transformed": false,
+                  "fainted": true,
+                  "faintQueued": false,
+                  "subFainted": null,
+                  "formeRegression": false,
+                  "types": [
+                    "Dragon",
+                    "Ground"
+                  ],
+                  "baseTypes": [
+                    "Dragon",
+                    "Ground"
+                  ],
+                  "addedType": "",
+                  "knownType": true,
+                  "apparentType": "Dragon/Ground",
+                  "teraType": "Dragon",
+                  "switchFlag": false,
+                  "forceSwitchFlag": false,
+                  "pursuitActivated": false,
+                  "skipPursuit": false,
+                  "newlySwitched": true,
+                  "beingCalledBack": false,
+                  "lastMove": null,
+                  "lastMoveEncore": null,
+                  "lastMoveUsed": null,
+                  "moveThisTurn": "",
+                  "statsRaisedThisTurn": false,
+                  "statsLoweredThisTurn": false,
+                  "hurtThisTurn": null,
+                  "lastDamage": 0,
+                  "attackedBy": [],
+                  "timesAttacked": 0,
+                  "isActive": false,
+                  "activeTurns": 0,
+                  "activeMoveActions": 0,
+                  "previouslySwitchedIn": 0,
+                  "truantTurn": false,
+                  "bondTriggered": false,
+                  "heroMessageDisplayed": false,
+                  "swordBoost": false,
+                  "shieldBoost": false,
+                  "syrupTriggered": false,
+                  "stellarBoostedTypes": [],
+                  "isStarted": false,
+                  "duringMove": false,
+                  "weighthg": 950,
+                  "speed": 154,
+                  "canMegaEvo": null,
+                  "canUltraBurst": null,
+                  "canGigantamax": null,
+                  "canTerastallize": null,
+                  "maxhp": 215,
+                  "baseMaxhp": 215,
+                  "hp": 0,
+                  "set": {
+                    "species": "Garchomp",
+                    "ability": "Rough Skin",
+                    "item": "",
+                    "moves": [
+                      "Earthquake",
+                      "Protect"
+                    ],
+                    "nature": "Hardy",
+                    "evs": {
+                      "hp": 32,
+                      "spe": 32,
+                      "atk": 0,
+                      "def": 0,
+                      "spa": 0,
+                      "spd": 0
+                    },
+                    "level": 50,
+                    "name": "Garchomp",
+                    "ivs": {
+                      "hp": 31,
+                      "atk": 31,
+                      "def": 31,
+                      "spa": 31,
+                      "spd": 31,
+                      "spe": 31
+                    },
+                    "gender": ""
+                  }
+                },
+                {
+                  "m": {},
+                  "baseSpecies": "[Species:salamence]",
+                  "species": "[Species:salamence]",
+                  "speciesState": {
+                    "id": "salamence",
+                    "effectOrder": 0
+                  },
+                  "gender": "F",
+                  "dynamaxLevel": 10,
+                  "gigantamax": false,
+                  "moveSlots": [
+                    {
+                      "move": "Dragon Claw",
+                      "id": "dragonclaw",
+                      "pp": 16,
+                      "maxpp": 16,
+                      "target": "normal",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Protect",
+                      "id": "protect",
+                      "pp": 8,
+                      "maxpp": 8,
+                      "target": "self",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    }
+                  ],
+                  "ppUps": [
+                    3,
+                    3
+                  ],
+                  "position": 3,
+                  "details": "Salamence, L50, F",
+                  "status": "",
+                  "statusState": {
+                    "id": "",
+                    "effectOrder": 0
+                  },
+                  "volatiles": {},
+                  "hpType": "Dark",
+                  "hpPower": 60,
+                  "baseHpType": "Dark",
+                  "baseHpPower": 60,
+                  "baseStoredStats": {
+                    "hp": 202,
+                    "atk": 155,
+                    "def": 100,
+                    "spa": 130,
+                    "spd": 100,
+                    "spe": 152
+                  },
+                  "storedStats": {
+                    "atk": 155,
+                    "def": 100,
+                    "spa": 130,
+                    "spd": 100,
+                    "spe": 152
+                  },
+                  "boosts": {
+                    "atk": 0,
+                    "def": 0,
+                    "spa": 0,
+                    "spd": 0,
+                    "spe": 0,
+                    "accuracy": 0,
+                    "evasion": 0
+                  },
+                  "baseAbility": "intimidate",
+                  "ability": "intimidate",
+                  "abilityState": {
+                    "id": "intimidate",
+                    "target": "[Pokemon:p2d]",
+                    "effectOrder": 0
+                  },
+                  "item": "",
+                  "itemState": {
+                    "id": "",
+                    "target": "[Pokemon:p2d]",
+                    "effectOrder": 0
+                  },
+                  "lastItem": "",
+                  "usedItemThisTurn": false,
+                  "ateBerry": false,
+                  "itemKnockedOff": false,
+                  "trapped": false,
+                  "maybeTrapped": false,
+                  "maybeDisabled": false,
+                  "maybeLocked": false,
+                  "illusion": null,
+                  "transformed": false,
+                  "fainted": true,
+                  "faintQueued": false,
+                  "subFainted": null,
+                  "formeRegression": false,
+                  "types": [
+                    "Dragon",
+                    "Flying"
+                  ],
+                  "baseTypes": [
+                    "Dragon",
+                    "Flying"
+                  ],
+                  "addedType": "",
+                  "knownType": true,
+                  "apparentType": "Dragon/Flying",
+                  "teraType": "Dragon",
+                  "switchFlag": false,
+                  "forceSwitchFlag": false,
+                  "pursuitActivated": false,
+                  "skipPursuit": false,
+                  "newlySwitched": true,
+                  "beingCalledBack": false,
+                  "lastMove": null,
+                  "lastMoveEncore": null,
+                  "lastMoveUsed": null,
+                  "moveThisTurn": "",
+                  "statsRaisedThisTurn": false,
+                  "statsLoweredThisTurn": false,
+                  "hurtThisTurn": null,
+                  "lastDamage": 0,
+                  "attackedBy": [],
+                  "timesAttacked": 0,
+                  "isActive": false,
+                  "activeTurns": 0,
+                  "activeMoveActions": 0,
+                  "previouslySwitchedIn": 0,
+                  "truantTurn": false,
+                  "bondTriggered": false,
+                  "heroMessageDisplayed": false,
+                  "swordBoost": false,
+                  "shieldBoost": false,
+                  "syrupTriggered": false,
+                  "stellarBoostedTypes": [],
+                  "isStarted": false,
+                  "duringMove": false,
+                  "weighthg": 1026,
+                  "speed": 152,
+                  "canMegaEvo": null,
+                  "canUltraBurst": null,
+                  "canGigantamax": null,
+                  "canTerastallize": null,
+                  "maxhp": 202,
+                  "baseMaxhp": 202,
+                  "hp": 0,
+                  "set": {
+                    "species": "Salamence",
+                    "ability": "Intimidate",
+                    "item": "",
+                    "moves": [
+                      "Dragon Claw",
+                      "Protect"
+                    ],
+                    "nature": "Hardy",
+                    "evs": {
+                      "hp": 32,
+                      "spe": 32,
+                      "atk": 0,
+                      "def": 0,
+                      "spa": 0,
+                      "spd": 0
+                    },
+                    "level": 50,
+                    "name": "Salamence",
+                    "ivs": {
+                      "hp": 31,
+                      "atk": 31,
+                      "def": 31,
+                      "spa": 31,
+                      "spd": 31,
+                      "spe": 31
+                    },
+                    "gender": ""
+                  }
+                }
+              ],
+              "team": "1234",
+              "choice": {
+                "cantUndo": false,
+                "error": "",
+                "actions": [],
+                "forcedSwitchesLeft": 0,
+                "forcedPassesLeft": 0,
+                "zMove": false,
+                "mega": false,
+                "ultra": false,
+                "dynamax": false,
+                "terastallize": false,
+                "switchIns": []
+              }
+            }
+          ],
+          "prng": "4124,63122,38965,57347",
+          "hints": [],
+          "log": [
+            "|t:|1796485149",
+            "|gametype|doubles",
+            "|player|p1|Daniel||",
+            "|player|p2|Opponent||",
+            "|gen|9",
+            "|tier|[Gen 9 Champions] VGC 2026 Reg M-D",
+            "|rule|Species Clause: Limit one of each Pokemon",
+            "|rule|Item Clause: Limit 1 of each item",
+            "|clearpoke",
+            "|poke|p1|Gholdengo, L50|",
+            "|poke|p1|Incineroar, L50, M|",
+            "|poke|p1|Garchomp, L50, F|",
+            "|poke|p1|Salamence, L50, F|",
+            "|poke|p1|Scizor, L50, M|",
+            "|poke|p1|Corviknight, L50, F|",
+            "|poke|p2|Pelipper, L50, F|",
+            "|poke|p2|Raichu, L50, F|",
+            "|poke|p2|Garchomp, L50, M|",
+            "|poke|p2|Salamence, L50, F|",
+            "|poke|p2|Scizor, L50, F|",
+            "|poke|p2|Corviknight, L50, M|",
+            "|teampreview|4",
+            "|split|p1",
+            "|uhtml|otsrequest|<button name=\"send\" value=\"/acceptopenteamsheets\" class=\"button\" style=\"margin-right: 10px;\"><strong>Accept Open Team Sheets</strong></button><button name=\"send\" value=\"/rejectopenteamsheets\" class=\"button\" style=\"margin-top: 10px\"><strong>Deny Open Team Sheets</strong></button>",
+            "",
+            "|split|p2",
+            "|uhtml|otsrequest|<button name=\"send\" value=\"/acceptopenteamsheets\" class=\"button\" style=\"margin-right: 10px;\"><strong>Accept Open Team Sheets</strong></button><button name=\"send\" value=\"/rejectopenteamsheets\" class=\"button\" style=\"margin-top: 10px\"><strong>Deny Open Team Sheets</strong></button>",
+            "",
+            "|",
+            "|t:|1796485149",
+            "|teamsize|p1|4",
+            "|teamsize|p2|4",
+            "|start",
+            "|split|p1",
+            "|uhtmlchange|otsrequest|",
+            "",
+            "|split|p2",
+            "|uhtmlchange|otsrequest|",
+            "",
+            "|split|p1",
+            "|switch|p1a: Gholdengo|Gholdengo, L50|194/194",
+            "|switch|p1a: Gholdengo|Gholdengo, L50|100/100",
+            "|split|p1",
+            "|switch|p1b: Incineroar|Incineroar, L50, M|202/202",
+            "|switch|p1b: Incineroar|Incineroar, L50, M|100/100",
+            "|split|p2",
+            "|switch|p2a: Pelipper|Pelipper, L50, F|137/137",
+            "|switch|p2a: Pelipper|Pelipper, L50, F|100/100",
+            "|split|p2",
+            "|switch|p2b: Raichu|Raichu, L50, F|167/167",
+            "|switch|p2b: Raichu|Raichu, L50, F|100/100",
+            "|-weather|RainDance|[from] ability: Drizzle|[of] p2a: Pelipper",
+            "|-ability|p1b: Incineroar|Intimidate|boost",
+            "|-unboost|p2a: Pelipper|atk|1",
+            "|-unboost|p2b: Raichu|atk|1",
+            "|turn|1"
+          ],
+          "queue": [],
+          "formatid": "gen9championsvgc2026regmd"
+        },
+        "opponentChoices": [
+          {
+            "id": "Weather Ball + Nasty Plot",
+            "protocol": "move 1 1, move 1",
+            "weight": 1
+          }
+        ]
+      },
+      {
+        "setId": "pelipper-keen-eye",
+        "effectiveSpeed": 85,
+        "ownSpeed": 107,
+        "battle": {
+          "sentRequests": false,
+          "debugMode": false,
+          "forceRandomChance": null,
+          "strictChoices": false,
+          "formatData": {
+            "id": "gen9championsvgc2026regmd",
+            "effectOrder": 0
+          },
+          "gameType": "doubles",
+          "activePerHalf": 2,
+          "prngSeed": "1,2,3,4",
+          "rated": false,
+          "reportExactHP": false,
+          "reportPercentages": false,
+          "supportCancel": true,
+          "faintQueue": [],
+          "inputLog": [
+            ">start {\"formatid\":\"gen9championsvgc2026regmd\",\"seed\":\"1,2,3,4\"}",
+            ">player p1 {\"name\":\"Daniel\",\"team\":\"Gholdengo||Leftovers|GoodasGold|Thunderbolt,Protect,ShadowBall,MakeItRain|Hardy|32,,,31,,3|N|||50|]Incineroar||SitrusBerry|Intimidate|ThroatChop,FakeOut,FlareBlitz,Protect|Careful|32,2,,,32,||||50|]Garchomp|||RoughSkin|Earthquake,Protect|Hardy|32,,,,,32||||50|]Salamence|||Intimidate|DragonClaw,Protect|Hardy|32,,,,,32||||50|]Scizor|||Technician|BulletPunch,Protect|Hardy|32,,,,,32||||50|]Corviknight|||Pressure|BraveBird,Protect|Hardy|32,,,,,32||||50|\"}",
+            ">player p2 {\"name\":\"Opponent\",\"team\":\"Pelipper||DampRock|KeenEye|WeatherBall,Tailwind,Protect,Hurricane|Hardy|2,,,32,,||||50|]Raichu||LifeOrb|Static|NastyPlot,Thunderbolt,Protect,Nuzzle|Hardy|32,,,32,,2||||50|]Garchomp|||RoughSkin|Earthquake,Protect|Hardy|32,,,,,32||||50|]Salamence|||Intimidate|DragonClaw,Protect|Hardy|32,,,,,32||||50|]Scizor|||Technician|BulletPunch,Protect|Hardy|32,,,,,32||||50|]Corviknight|||Pressure|BraveBird,Protect|Hardy|32,,,,,32||||50|\"}",
+            ">p1 team 1, 2, 3, 4",
+            ">p2 team 1, 2, 3, 4"
+          ],
+          "messageLog": [],
+          "sentLogPos": 0,
+          "sentEnd": false,
+          "requestState": "move",
+          "turn": 4,
+          "switchRequestsThisTurn": 0,
+          "midTurn": false,
+          "started": true,
+          "ended": false,
+          "effect": {
+            "id": ""
+          },
+          "effectState": {
+            "id": "",
+            "effectOrder": 0
+          },
+          "event": {
+            "id": ""
+          },
+          "events": null,
+          "eventDepth": 0,
+          "activeMove": null,
+          "activePokemon": null,
+          "activeTarget": null,
+          "lastMove": null,
+          "lastMoveLine": -1,
+          "lastSuccessfulMoveThisTurn": null,
+          "lastDamage": 0,
+          "effectOrder": 8,
+          "quickClawRoll": false,
+          "speedOrder": [
+            3,
+            0,
+            1,
+            2
+          ],
+          "field": {
+            "weather": "raindance",
+            "weatherState": {
+              "id": "raindance",
+              "effectOrder": 0,
+              "source": "[Pokemon:p2a]",
+              "sourceSlot": "p2a",
+              "duration": 4
+            },
+            "terrain": "",
+            "terrainState": {
+              "id": "",
+              "effectOrder": 0
+            },
+            "pseudoWeather": {}
+          },
+          "sides": [
+            {
+              "foe": "[Side:p2]",
+              "allySide": null,
+              "lastSelectedMove": "nomove",
+              "lastSelectedMoveSlot": 0,
+              "lastEnemySelectedMove": "nomove",
+              "id": "p1",
+              "n": 0,
+              "name": "Daniel",
+              "avatar": "",
+              "pokemonLeft": 2,
+              "active": [
+                "[Pokemon:p1a]",
+                "[Pokemon:p1b]"
+              ],
+              "faintedLastTurn": null,
+              "faintedThisTurn": null,
+              "totalFainted": 0,
+              "zMoveUsed": false,
+              "dynamaxUsed": true,
+              "sideConditions": {},
+              "slotConditions": [
+                {},
+                {}
+              ],
+              "lastMove": null,
+              "lastEnemyMove": null,
+              "pokemon": [
+                {
+                  "m": {},
+                  "baseSpecies": "[Species:gholdengo]",
+                  "species": "[Species:gholdengo]",
+                  "speciesState": {
+                    "id": "gholdengo",
+                    "effectOrder": 0
+                  },
+                  "gender": "",
+                  "dynamaxLevel": 10,
+                  "gigantamax": false,
+                  "moveSlots": [
+                    {
+                      "move": "Thunderbolt",
+                      "id": "thunderbolt",
+                      "pp": 16,
+                      "maxpp": 16,
+                      "target": "normal",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Protect",
+                      "id": "protect",
+                      "pp": 8,
+                      "maxpp": 8,
+                      "target": "self",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Shadow Ball",
+                      "id": "shadowball",
+                      "pp": 16,
+                      "maxpp": 16,
+                      "target": "normal",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Make It Rain",
+                      "id": "makeitrain",
+                      "pp": 8,
+                      "maxpp": 8,
+                      "target": "allAdjacentFoes",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    }
+                  ],
+                  "ppUps": [
+                    3,
+                    3,
+                    3,
+                    3
+                  ],
+                  "position": 0,
+                  "details": "Gholdengo, L50",
+                  "status": "",
+                  "statusState": {
+                    "id": "",
+                    "effectOrder": 0
+                  },
+                  "volatiles": {},
+                  "hpType": "Dark",
+                  "hpPower": 60,
+                  "baseHpType": "Dark",
+                  "baseHpPower": 60,
+                  "baseStoredStats": {
+                    "hp": 194,
+                    "atk": 80,
+                    "def": 115,
+                    "spa": 184,
+                    "spd": 111,
+                    "spe": 107
+                  },
+                  "storedStats": {
+                    "atk": 80,
+                    "def": 115,
+                    "spa": 184,
+                    "spd": 111,
+                    "spe": 107
+                  },
+                  "boosts": {
+                    "atk": 0,
+                    "def": 0,
+                    "spa": 0,
+                    "spd": 0,
+                    "spe": 0,
+                    "accuracy": 0,
+                    "evasion": 0
+                  },
+                  "baseAbility": "goodasgold",
+                  "ability": "goodasgold",
+                  "abilityState": {
+                    "id": "goodasgold",
+                    "target": "[Pokemon:p1a]",
+                    "effectOrder": 0
+                  },
+                  "item": "leftovers",
+                  "itemState": {
+                    "id": "leftovers",
+                    "target": "[Pokemon:p1a]",
+                    "effectOrder": 1
+                  },
+                  "lastItem": "",
+                  "usedItemThisTurn": false,
+                  "ateBerry": false,
+                  "itemKnockedOff": false,
+                  "trapped": false,
+                  "maybeTrapped": false,
+                  "maybeDisabled": false,
+                  "maybeLocked": false,
+                  "illusion": null,
+                  "transformed": false,
+                  "fainted": false,
+                  "faintQueued": false,
+                  "subFainted": null,
+                  "formeRegression": false,
+                  "types": [
+                    "Steel",
+                    "Ghost"
+                  ],
+                  "baseTypes": [
+                    "Steel",
+                    "Ghost"
+                  ],
+                  "addedType": "",
+                  "knownType": true,
+                  "apparentType": "Steel/Ghost",
+                  "teraType": "Steel",
+                  "switchFlag": false,
+                  "forceSwitchFlag": false,
+                  "pursuitActivated": false,
+                  "skipPursuit": false,
+                  "newlySwitched": false,
+                  "beingCalledBack": false,
+                  "lastMove": null,
+                  "lastMoveEncore": null,
+                  "lastMoveUsed": null,
+                  "moveThisTurn": "",
+                  "statsRaisedThisTurn": false,
+                  "statsLoweredThisTurn": false,
+                  "hurtThisTurn": null,
+                  "lastDamage": 0,
+                  "attackedBy": [],
+                  "timesAttacked": 0,
+                  "isActive": true,
+                  "activeTurns": 1,
+                  "activeMoveActions": 0,
+                  "previouslySwitchedIn": 1,
+                  "truantTurn": false,
+                  "bondTriggered": false,
+                  "heroMessageDisplayed": false,
+                  "swordBoost": false,
+                  "shieldBoost": false,
+                  "syrupTriggered": false,
+                  "stellarBoostedTypes": [],
+                  "isStarted": true,
+                  "duringMove": false,
+                  "weighthg": 300,
+                  "speed": 107,
+                  "canMegaEvo": null,
+                  "canUltraBurst": null,
+                  "canGigantamax": null,
+                  "canTerastallize": null,
+                  "maxhp": 194,
+                  "baseMaxhp": 194,
+                  "hp": 1,
+                  "set": {
+                    "species": "Gholdengo",
+                    "ability": "Good as Gold",
+                    "item": "Leftovers",
+                    "moves": [
+                      "Thunderbolt",
+                      "Protect",
+                      "Shadow Ball",
+                      "Make It Rain"
+                    ],
+                    "nature": "Hardy",
+                    "evs": {
+                      "hp": 32,
+                      "spa": 31,
+                      "spe": 3,
+                      "atk": 0,
+                      "def": 0,
+                      "spd": 0
+                    },
+                    "level": 50,
+                    "name": "Gholdengo",
+                    "ivs": {
+                      "hp": 31,
+                      "atk": 31,
+                      "def": 31,
+                      "spa": 31,
+                      "spd": 31,
+                      "spe": 31
+                    },
+                    "gender": "N"
+                  }
+                },
+                {
+                  "m": {},
+                  "baseSpecies": "[Species:incineroar]",
+                  "species": "[Species:incineroar]",
+                  "speciesState": {
+                    "id": "incineroar",
+                    "effectOrder": 0
+                  },
+                  "gender": "M",
+                  "dynamaxLevel": 10,
+                  "gigantamax": false,
+                  "moveSlots": [
+                    {
+                      "move": "Throat Chop",
+                      "id": "throatchop",
+                      "pp": 16,
+                      "maxpp": 16,
+                      "target": "normal",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Fake Out",
+                      "id": "fakeout",
+                      "pp": 12,
+                      "maxpp": 12,
+                      "target": "normal",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Flare Blitz",
+                      "id": "flareblitz",
+                      "pp": 16,
+                      "maxpp": 16,
+                      "target": "normal",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Protect",
+                      "id": "protect",
+                      "pp": 8,
+                      "maxpp": 8,
+                      "target": "self",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    }
+                  ],
+                  "ppUps": [
+                    3,
+                    3,
+                    3,
+                    3
+                  ],
+                  "position": 1,
+                  "details": "Incineroar, L50, M",
+                  "status": "",
+                  "statusState": {
+                    "id": "",
+                    "effectOrder": 0
+                  },
+                  "volatiles": {},
+                  "hpType": "Dark",
+                  "hpPower": 60,
+                  "baseHpType": "Dark",
+                  "baseHpPower": 60,
+                  "baseStoredStats": {
+                    "hp": 202,
+                    "atk": 137,
+                    "def": 110,
+                    "spa": 90,
+                    "spd": 156,
+                    "spe": 80
+                  },
+                  "storedStats": {
+                    "atk": 137,
+                    "def": 110,
+                    "spa": 90,
+                    "spd": 156,
+                    "spe": 80
+                  },
+                  "boosts": {
+                    "atk": 0,
+                    "def": 0,
+                    "spa": 0,
+                    "spd": 0,
+                    "spe": 0,
+                    "accuracy": 0,
+                    "evasion": 0
+                  },
+                  "baseAbility": "intimidate",
+                  "ability": "intimidate",
+                  "abilityState": {
+                    "id": "intimidate",
+                    "target": "[Pokemon:p1b]",
+                    "effectOrder": 2
+                  },
+                  "item": "sitrusberry",
+                  "itemState": {
+                    "id": "sitrusberry",
+                    "target": "[Pokemon:p1b]",
+                    "effectOrder": 3
+                  },
+                  "lastItem": "",
+                  "usedItemThisTurn": false,
+                  "ateBerry": false,
+                  "itemKnockedOff": false,
+                  "trapped": false,
+                  "maybeTrapped": false,
+                  "maybeDisabled": false,
+                  "maybeLocked": false,
+                  "illusion": null,
+                  "transformed": false,
+                  "fainted": false,
+                  "faintQueued": false,
+                  "subFainted": null,
+                  "formeRegression": false,
+                  "types": [
+                    "Fire",
+                    "Dark"
+                  ],
+                  "baseTypes": [
+                    "Fire",
+                    "Dark"
+                  ],
+                  "addedType": "",
+                  "knownType": true,
+                  "apparentType": "Fire/Dark",
+                  "teraType": "Fire",
+                  "switchFlag": false,
+                  "forceSwitchFlag": false,
+                  "pursuitActivated": false,
+                  "skipPursuit": false,
+                  "newlySwitched": false,
+                  "beingCalledBack": false,
+                  "lastMove": null,
+                  "lastMoveEncore": null,
+                  "lastMoveUsed": null,
+                  "moveThisTurn": "",
+                  "statsRaisedThisTurn": false,
+                  "statsLoweredThisTurn": false,
+                  "hurtThisTurn": null,
+                  "lastDamage": 0,
+                  "attackedBy": [],
+                  "timesAttacked": 0,
+                  "isActive": true,
+                  "activeTurns": 1,
+                  "activeMoveActions": 0,
+                  "previouslySwitchedIn": 1,
+                  "truantTurn": false,
+                  "bondTriggered": false,
+                  "heroMessageDisplayed": false,
+                  "swordBoost": false,
+                  "shieldBoost": false,
+                  "syrupTriggered": false,
+                  "stellarBoostedTypes": [],
+                  "isStarted": true,
+                  "duringMove": false,
+                  "weighthg": 830,
+                  "speed": 80,
+                  "canMegaEvo": null,
+                  "canUltraBurst": null,
+                  "canGigantamax": null,
+                  "canTerastallize": null,
+                  "maxhp": 202,
+                  "baseMaxhp": 202,
+                  "hp": 1,
+                  "set": {
+                    "species": "Incineroar",
+                    "ability": "Intimidate",
+                    "item": "Sitrus Berry",
+                    "moves": [
+                      "Throat Chop",
+                      "Fake Out",
+                      "Flare Blitz",
+                      "Protect"
+                    ],
+                    "nature": "Careful",
+                    "evs": {
+                      "hp": 32,
+                      "atk": 2,
+                      "spd": 32,
+                      "def": 0,
+                      "spe": 0,
+                      "spa": 0
+                    },
+                    "level": 50,
+                    "name": "Incineroar",
+                    "ivs": {
+                      "hp": 31,
+                      "atk": 31,
+                      "def": 31,
+                      "spa": 31,
+                      "spd": 31,
+                      "spe": 31
+                    },
+                    "gender": ""
+                  }
+                },
+                {
+                  "m": {},
+                  "baseSpecies": "[Species:garchomp]",
+                  "species": "[Species:garchomp]",
+                  "speciesState": {
+                    "id": "garchomp",
+                    "effectOrder": 0
+                  },
+                  "gender": "F",
+                  "dynamaxLevel": 10,
+                  "gigantamax": false,
+                  "moveSlots": [
+                    {
+                      "move": "Earthquake",
+                      "id": "earthquake",
+                      "pp": 12,
+                      "maxpp": 12,
+                      "target": "allAdjacent",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Protect",
+                      "id": "protect",
+                      "pp": 8,
+                      "maxpp": 8,
+                      "target": "self",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    }
+                  ],
+                  "ppUps": [
+                    3,
+                    3
+                  ],
+                  "position": 2,
+                  "details": "Garchomp, L50, F",
+                  "status": "",
+                  "statusState": {
+                    "id": "",
+                    "effectOrder": 0
+                  },
+                  "volatiles": {},
+                  "hpType": "Dark",
+                  "hpPower": 60,
+                  "baseHpType": "Dark",
+                  "baseHpPower": 60,
+                  "baseStoredStats": {
+                    "hp": 215,
+                    "atk": 150,
+                    "def": 115,
+                    "spa": 100,
+                    "spd": 105,
+                    "spe": 154
+                  },
+                  "storedStats": {
+                    "atk": 150,
+                    "def": 115,
+                    "spa": 100,
+                    "spd": 105,
+                    "spe": 154
+                  },
+                  "boosts": {
+                    "atk": 0,
+                    "def": 0,
+                    "spa": 0,
+                    "spd": 0,
+                    "spe": 0,
+                    "accuracy": 0,
+                    "evasion": 0
+                  },
+                  "baseAbility": "roughskin",
+                  "ability": "roughskin",
+                  "abilityState": {
+                    "id": "roughskin",
+                    "target": "[Pokemon:p1c]",
+                    "effectOrder": 0
+                  },
+                  "item": "",
+                  "itemState": {
+                    "id": "",
+                    "target": "[Pokemon:p1c]",
+                    "effectOrder": 0
+                  },
+                  "lastItem": "",
+                  "usedItemThisTurn": false,
+                  "ateBerry": false,
+                  "itemKnockedOff": false,
+                  "trapped": false,
+                  "maybeTrapped": false,
+                  "maybeDisabled": false,
+                  "maybeLocked": false,
+                  "illusion": null,
+                  "transformed": false,
+                  "fainted": true,
+                  "faintQueued": false,
+                  "subFainted": null,
+                  "formeRegression": false,
+                  "types": [
+                    "Dragon",
+                    "Ground"
+                  ],
+                  "baseTypes": [
+                    "Dragon",
+                    "Ground"
+                  ],
+                  "addedType": "",
+                  "knownType": true,
+                  "apparentType": "Dragon/Ground",
+                  "teraType": "Dragon",
+                  "switchFlag": false,
+                  "forceSwitchFlag": false,
+                  "pursuitActivated": false,
+                  "skipPursuit": false,
+                  "newlySwitched": true,
+                  "beingCalledBack": false,
+                  "lastMove": null,
+                  "lastMoveEncore": null,
+                  "lastMoveUsed": null,
+                  "moveThisTurn": "",
+                  "statsRaisedThisTurn": false,
+                  "statsLoweredThisTurn": false,
+                  "hurtThisTurn": null,
+                  "lastDamage": 0,
+                  "attackedBy": [],
+                  "timesAttacked": 0,
+                  "isActive": false,
+                  "activeTurns": 0,
+                  "activeMoveActions": 0,
+                  "previouslySwitchedIn": 0,
+                  "truantTurn": false,
+                  "bondTriggered": false,
+                  "heroMessageDisplayed": false,
+                  "swordBoost": false,
+                  "shieldBoost": false,
+                  "syrupTriggered": false,
+                  "stellarBoostedTypes": [],
+                  "isStarted": false,
+                  "duringMove": false,
+                  "weighthg": 950,
+                  "speed": 154,
+                  "canMegaEvo": null,
+                  "canUltraBurst": null,
+                  "canGigantamax": null,
+                  "canTerastallize": null,
+                  "maxhp": 215,
+                  "baseMaxhp": 215,
+                  "hp": 0,
+                  "set": {
+                    "species": "Garchomp",
+                    "ability": "Rough Skin",
+                    "item": "",
+                    "moves": [
+                      "Earthquake",
+                      "Protect"
+                    ],
+                    "nature": "Hardy",
+                    "evs": {
+                      "hp": 32,
+                      "spe": 32,
+                      "atk": 0,
+                      "def": 0,
+                      "spa": 0,
+                      "spd": 0
+                    },
+                    "level": 50,
+                    "name": "Garchomp",
+                    "ivs": {
+                      "hp": 31,
+                      "atk": 31,
+                      "def": 31,
+                      "spa": 31,
+                      "spd": 31,
+                      "spe": 31
+                    },
+                    "gender": ""
+                  }
+                },
+                {
+                  "m": {},
+                  "baseSpecies": "[Species:salamence]",
+                  "species": "[Species:salamence]",
+                  "speciesState": {
+                    "id": "salamence",
+                    "effectOrder": 0
+                  },
+                  "gender": "F",
+                  "dynamaxLevel": 10,
+                  "gigantamax": false,
+                  "moveSlots": [
+                    {
+                      "move": "Dragon Claw",
+                      "id": "dragonclaw",
+                      "pp": 16,
+                      "maxpp": 16,
+                      "target": "normal",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Protect",
+                      "id": "protect",
+                      "pp": 8,
+                      "maxpp": 8,
+                      "target": "self",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    }
+                  ],
+                  "ppUps": [
+                    3,
+                    3
+                  ],
+                  "position": 3,
+                  "details": "Salamence, L50, F",
+                  "status": "",
+                  "statusState": {
+                    "id": "",
+                    "effectOrder": 0
+                  },
+                  "volatiles": {},
+                  "hpType": "Dark",
+                  "hpPower": 60,
+                  "baseHpType": "Dark",
+                  "baseHpPower": 60,
+                  "baseStoredStats": {
+                    "hp": 202,
+                    "atk": 155,
+                    "def": 100,
+                    "spa": 130,
+                    "spd": 100,
+                    "spe": 152
+                  },
+                  "storedStats": {
+                    "atk": 155,
+                    "def": 100,
+                    "spa": 130,
+                    "spd": 100,
+                    "spe": 152
+                  },
+                  "boosts": {
+                    "atk": 0,
+                    "def": 0,
+                    "spa": 0,
+                    "spd": 0,
+                    "spe": 0,
+                    "accuracy": 0,
+                    "evasion": 0
+                  },
+                  "baseAbility": "intimidate",
+                  "ability": "intimidate",
+                  "abilityState": {
+                    "id": "intimidate",
+                    "target": "[Pokemon:p1d]",
+                    "effectOrder": 0
+                  },
+                  "item": "",
+                  "itemState": {
+                    "id": "",
+                    "target": "[Pokemon:p1d]",
+                    "effectOrder": 0
+                  },
+                  "lastItem": "",
+                  "usedItemThisTurn": false,
+                  "ateBerry": false,
+                  "itemKnockedOff": false,
+                  "trapped": false,
+                  "maybeTrapped": false,
+                  "maybeDisabled": false,
+                  "maybeLocked": false,
+                  "illusion": null,
+                  "transformed": false,
+                  "fainted": true,
+                  "faintQueued": false,
+                  "subFainted": null,
+                  "formeRegression": false,
+                  "types": [
+                    "Dragon",
+                    "Flying"
+                  ],
+                  "baseTypes": [
+                    "Dragon",
+                    "Flying"
+                  ],
+                  "addedType": "",
+                  "knownType": true,
+                  "apparentType": "Dragon/Flying",
+                  "teraType": "Dragon",
+                  "switchFlag": false,
+                  "forceSwitchFlag": false,
+                  "pursuitActivated": false,
+                  "skipPursuit": false,
+                  "newlySwitched": true,
+                  "beingCalledBack": false,
+                  "lastMove": null,
+                  "lastMoveEncore": null,
+                  "lastMoveUsed": null,
+                  "moveThisTurn": "",
+                  "statsRaisedThisTurn": false,
+                  "statsLoweredThisTurn": false,
+                  "hurtThisTurn": null,
+                  "lastDamage": 0,
+                  "attackedBy": [],
+                  "timesAttacked": 0,
+                  "isActive": false,
+                  "activeTurns": 0,
+                  "activeMoveActions": 0,
+                  "previouslySwitchedIn": 0,
+                  "truantTurn": false,
+                  "bondTriggered": false,
+                  "heroMessageDisplayed": false,
+                  "swordBoost": false,
+                  "shieldBoost": false,
+                  "syrupTriggered": false,
+                  "stellarBoostedTypes": [],
+                  "isStarted": false,
+                  "duringMove": false,
+                  "weighthg": 1026,
+                  "speed": 152,
+                  "canMegaEvo": null,
+                  "canUltraBurst": null,
+                  "canGigantamax": null,
+                  "canTerastallize": null,
+                  "maxhp": 202,
+                  "baseMaxhp": 202,
+                  "hp": 0,
+                  "set": {
+                    "species": "Salamence",
+                    "ability": "Intimidate",
+                    "item": "",
+                    "moves": [
+                      "Dragon Claw",
+                      "Protect"
+                    ],
+                    "nature": "Hardy",
+                    "evs": {
+                      "hp": 32,
+                      "spe": 32,
+                      "atk": 0,
+                      "def": 0,
+                      "spa": 0,
+                      "spd": 0
+                    },
+                    "level": 50,
+                    "name": "Salamence",
+                    "ivs": {
+                      "hp": 31,
+                      "atk": 31,
+                      "def": 31,
+                      "spa": 31,
+                      "spd": 31,
+                      "spe": 31
+                    },
+                    "gender": ""
+                  }
+                }
+              ],
+              "team": "1234",
+              "choice": {
+                "cantUndo": false,
+                "error": "",
+                "actions": [],
+                "forcedSwitchesLeft": 0,
+                "forcedPassesLeft": 0,
+                "zMove": false,
+                "mega": false,
+                "ultra": false,
+                "dynamax": false,
+                "terastallize": false,
+                "switchIns": []
+              }
+            },
+            {
+              "foe": "[Side:p1]",
+              "allySide": null,
+              "lastSelectedMove": "nomove",
+              "lastSelectedMoveSlot": 0,
+              "lastEnemySelectedMove": "nomove",
+              "id": "p2",
+              "n": 1,
+              "name": "Opponent",
+              "avatar": "",
+              "pokemonLeft": 2,
+              "active": [
+                "[Pokemon:p2a]",
+                "[Pokemon:p2b]"
+              ],
+              "faintedLastTurn": null,
+              "faintedThisTurn": null,
+              "totalFainted": 0,
+              "zMoveUsed": false,
+              "dynamaxUsed": true,
+              "sideConditions": {},
+              "slotConditions": [
+                {},
+                {}
+              ],
+              "lastMove": null,
+              "lastEnemyMove": null,
+              "pokemon": [
+                {
+                  "m": {},
+                  "baseSpecies": "[Species:pelipper]",
+                  "species": "[Species:pelipper]",
+                  "speciesState": {
+                    "id": "pelipper",
+                    "effectOrder": 0
+                  },
+                  "gender": "F",
+                  "dynamaxLevel": 10,
+                  "gigantamax": false,
+                  "moveSlots": [
+                    {
+                      "move": "Weather Ball",
+                      "id": "weatherball",
+                      "pp": 12,
+                      "maxpp": 12,
+                      "target": "normal",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Tailwind",
+                      "id": "tailwind",
+                      "pp": 16,
+                      "maxpp": 16,
+                      "target": "allySide",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Protect",
+                      "id": "protect",
+                      "pp": 8,
+                      "maxpp": 8,
+                      "target": "self",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Hurricane",
+                      "id": "hurricane",
+                      "pp": 12,
+                      "maxpp": 12,
+                      "target": "any",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    }
+                  ],
+                  "ppUps": [
+                    3,
+                    3,
+                    3,
+                    3
+                  ],
+                  "position": 0,
+                  "details": "Pelipper, L50, F",
+                  "status": "",
+                  "statusState": {
+                    "id": "",
+                    "effectOrder": 0
+                  },
+                  "volatiles": {},
+                  "hpType": "Dark",
+                  "hpPower": 60,
+                  "baseHpType": "Dark",
+                  "baseHpPower": 60,
+                  "baseStoredStats": {
+                    "hp": 137,
+                    "atk": 70,
+                    "def": 120,
+                    "spa": 147,
+                    "spd": 90,
+                    "spe": 85
+                  },
+                  "storedStats": {
+                    "atk": 70,
+                    "def": 120,
+                    "spa": 147,
+                    "spd": 90,
+                    "spe": 85
+                  },
+                  "boosts": {
+                    "atk": -1,
+                    "def": 0,
+                    "spa": 0,
+                    "spd": 0,
+                    "spe": 0,
+                    "accuracy": 0,
+                    "evasion": 0
+                  },
+                  "baseAbility": "keeneye",
+                  "ability": "keeneye",
+                  "abilityState": {
+                    "id": "keeneye",
+                    "target": "[Pokemon:p2a]",
+                    "effectOrder": 4
+                  },
+                  "item": "damprock",
+                  "itemState": {
+                    "id": "damprock",
+                    "target": "[Pokemon:p2a]",
+                    "effectOrder": 5
+                  },
+                  "lastItem": "",
+                  "usedItemThisTurn": false,
+                  "ateBerry": false,
+                  "itemKnockedOff": false,
+                  "trapped": false,
+                  "maybeTrapped": false,
+                  "maybeDisabled": false,
+                  "maybeLocked": false,
+                  "illusion": null,
+                  "transformed": false,
+                  "fainted": false,
+                  "faintQueued": false,
+                  "subFainted": null,
+                  "formeRegression": false,
+                  "types": [
+                    "Water",
+                    "Flying"
+                  ],
+                  "baseTypes": [
+                    "Water",
+                    "Flying"
+                  ],
+                  "addedType": "",
+                  "knownType": true,
+                  "apparentType": "Water/Flying",
+                  "teraType": "Water",
+                  "switchFlag": false,
+                  "forceSwitchFlag": false,
+                  "pursuitActivated": false,
+                  "skipPursuit": false,
+                  "newlySwitched": false,
+                  "beingCalledBack": false,
+                  "lastMove": null,
+                  "lastMoveEncore": null,
+                  "lastMoveUsed": null,
+                  "moveThisTurn": "",
+                  "statsRaisedThisTurn": false,
+                  "statsLoweredThisTurn": true,
+                  "hurtThisTurn": null,
+                  "lastDamage": 0,
+                  "attackedBy": [],
+                  "timesAttacked": 0,
+                  "isActive": true,
+                  "activeTurns": 1,
+                  "activeMoveActions": 0,
+                  "previouslySwitchedIn": 1,
+                  "truantTurn": false,
+                  "bondTriggered": false,
+                  "heroMessageDisplayed": false,
+                  "swordBoost": false,
+                  "shieldBoost": false,
+                  "syrupTriggered": false,
+                  "stellarBoostedTypes": [],
+                  "isStarted": true,
+                  "duringMove": false,
+                  "weighthg": 280,
+                  "speed": 85,
+                  "canMegaEvo": null,
+                  "canUltraBurst": null,
+                  "canGigantamax": null,
+                  "canTerastallize": null,
+                  "maxhp": 137,
+                  "baseMaxhp": 137,
+                  "hp": 1,
+                  "set": {
+                    "species": "Pelipper",
+                    "ability": "Keen Eye",
+                    "item": "Damp Rock",
+                    "moves": [
+                      "Weather Ball",
+                      "Tailwind",
+                      "Protect",
+                      "Hurricane"
+                    ],
+                    "nature": "Hardy",
+                    "level": 50,
+                    "id": "pelipper-slow",
+                    "evs": {
+                      "hp": 2,
+                      "spa": 32,
+                      "spe": 0,
+                      "atk": 0,
+                      "def": 0,
+                      "spd": 0
+                    },
+                    "weight": 0.5,
+                    "name": "Pelipper",
+                    "ivs": {
+                      "hp": 31,
+                      "atk": 31,
+                      "def": 31,
+                      "spa": 31,
+                      "spd": 31,
+                      "spe": 31
+                    },
+                    "gender": ""
+                  }
+                },
+                {
+                  "m": {},
+                  "baseSpecies": "[Species:raichu]",
+                  "species": "[Species:raichu]",
+                  "speciesState": {
+                    "id": "raichu",
+                    "effectOrder": 0
+                  },
+                  "gender": "F",
+                  "dynamaxLevel": 10,
+                  "gigantamax": false,
+                  "moveSlots": [
+                    {
+                      "move": "Nasty Plot",
+                      "id": "nastyplot",
+                      "pp": 20,
+                      "maxpp": 20,
+                      "target": "self",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Thunderbolt",
+                      "id": "thunderbolt",
+                      "pp": 16,
+                      "maxpp": 16,
+                      "target": "normal",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Protect",
+                      "id": "protect",
+                      "pp": 8,
+                      "maxpp": 8,
+                      "target": "self",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Nuzzle",
+                      "id": "nuzzle",
+                      "pp": 20,
+                      "maxpp": 20,
+                      "target": "normal",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    }
+                  ],
+                  "ppUps": [
+                    3,
+                    3,
+                    3,
+                    3
+                  ],
+                  "position": 1,
+                  "details": "Raichu, L50, F",
+                  "status": "",
+                  "statusState": {
+                    "id": "",
+                    "effectOrder": 0
+                  },
+                  "volatiles": {},
+                  "hpType": "Dark",
+                  "hpPower": 60,
+                  "baseHpType": "Dark",
+                  "baseHpPower": 60,
+                  "baseStoredStats": {
+                    "hp": 167,
+                    "atk": 110,
+                    "def": 75,
+                    "spa": 142,
+                    "spd": 100,
+                    "spe": 132
+                  },
+                  "storedStats": {
+                    "atk": 110,
+                    "def": 75,
+                    "spa": 142,
+                    "spd": 100,
+                    "spe": 132
+                  },
+                  "boosts": {
+                    "atk": -1,
+                    "def": 0,
+                    "spa": 0,
+                    "spd": 0,
+                    "spe": 0,
+                    "accuracy": 0,
+                    "evasion": 0
+                  },
+                  "baseAbility": "static",
+                  "ability": "static",
+                  "abilityState": {
+                    "id": "static",
+                    "target": "[Pokemon:p2b]",
+                    "effectOrder": 6
+                  },
+                  "item": "lifeorb",
+                  "itemState": {
+                    "id": "lifeorb",
+                    "target": "[Pokemon:p2b]",
+                    "effectOrder": 7
+                  },
+                  "lastItem": "",
+                  "usedItemThisTurn": false,
+                  "ateBerry": false,
+                  "itemKnockedOff": false,
+                  "trapped": false,
+                  "maybeTrapped": false,
+                  "maybeDisabled": false,
+                  "maybeLocked": false,
+                  "illusion": null,
+                  "transformed": false,
+                  "fainted": false,
+                  "faintQueued": false,
+                  "subFainted": null,
+                  "formeRegression": false,
+                  "types": [
+                    "Electric"
+                  ],
+                  "baseTypes": [
+                    "Electric"
+                  ],
+                  "addedType": "",
+                  "knownType": true,
+                  "apparentType": "Electric",
+                  "teraType": "Electric",
+                  "switchFlag": false,
+                  "forceSwitchFlag": false,
+                  "pursuitActivated": false,
+                  "skipPursuit": false,
+                  "newlySwitched": false,
+                  "beingCalledBack": false,
+                  "lastMove": null,
+                  "lastMoveEncore": null,
+                  "lastMoveUsed": null,
+                  "moveThisTurn": "",
+                  "statsRaisedThisTurn": false,
+                  "statsLoweredThisTurn": true,
+                  "hurtThisTurn": null,
+                  "lastDamage": 0,
+                  "attackedBy": [],
+                  "timesAttacked": 0,
+                  "isActive": true,
+                  "activeTurns": 1,
+                  "activeMoveActions": 0,
+                  "previouslySwitchedIn": 1,
+                  "truantTurn": false,
+                  "bondTriggered": false,
+                  "heroMessageDisplayed": false,
+                  "swordBoost": false,
+                  "shieldBoost": false,
+                  "syrupTriggered": false,
+                  "stellarBoostedTypes": [],
+                  "isStarted": true,
+                  "duringMove": false,
+                  "weighthg": 300,
+                  "speed": 132,
+                  "canMegaEvo": null,
+                  "canUltraBurst": null,
+                  "canGigantamax": null,
+                  "canTerastallize": null,
+                  "maxhp": 167,
+                  "baseMaxhp": 167,
+                  "hp": 1,
+                  "set": {
+                    "species": "Raichu",
+                    "ability": "Static",
+                    "item": "Life Orb",
+                    "moves": [
+                      "Nasty Plot",
+                      "Thunderbolt",
+                      "Protect",
+                      "Nuzzle"
+                    ],
+                    "nature": "Hardy",
+                    "evs": {
+                      "hp": 32,
+                      "spa": 32,
+                      "spe": 2,
+                      "atk": 0,
+                      "def": 0,
+                      "spd": 0
+                    },
+                    "level": 50,
+                    "name": "Raichu",
+                    "ivs": {
+                      "hp": 31,
+                      "atk": 31,
+                      "def": 31,
+                      "spa": 31,
+                      "spd": 31,
+                      "spe": 31
+                    },
+                    "gender": ""
+                  }
+                },
+                {
+                  "m": {},
+                  "baseSpecies": "[Species:garchomp]",
+                  "species": "[Species:garchomp]",
+                  "speciesState": {
+                    "id": "garchomp",
+                    "effectOrder": 0
+                  },
+                  "gender": "M",
+                  "dynamaxLevel": 10,
+                  "gigantamax": false,
+                  "moveSlots": [
+                    {
+                      "move": "Earthquake",
+                      "id": "earthquake",
+                      "pp": 12,
+                      "maxpp": 12,
+                      "target": "allAdjacent",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Protect",
+                      "id": "protect",
+                      "pp": 8,
+                      "maxpp": 8,
+                      "target": "self",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    }
+                  ],
+                  "ppUps": [
+                    3,
+                    3
+                  ],
+                  "position": 2,
+                  "details": "Garchomp, L50, M",
+                  "status": "",
+                  "statusState": {
+                    "id": "",
+                    "effectOrder": 0
+                  },
+                  "volatiles": {},
+                  "hpType": "Dark",
+                  "hpPower": 60,
+                  "baseHpType": "Dark",
+                  "baseHpPower": 60,
+                  "baseStoredStats": {
+                    "hp": 215,
+                    "atk": 150,
+                    "def": 115,
+                    "spa": 100,
+                    "spd": 105,
+                    "spe": 154
+                  },
+                  "storedStats": {
+                    "atk": 150,
+                    "def": 115,
+                    "spa": 100,
+                    "spd": 105,
+                    "spe": 154
+                  },
+                  "boosts": {
+                    "atk": 0,
+                    "def": 0,
+                    "spa": 0,
+                    "spd": 0,
+                    "spe": 0,
+                    "accuracy": 0,
+                    "evasion": 0
+                  },
+                  "baseAbility": "roughskin",
+                  "ability": "roughskin",
+                  "abilityState": {
+                    "id": "roughskin",
+                    "target": "[Pokemon:p2c]",
+                    "effectOrder": 0
+                  },
+                  "item": "",
+                  "itemState": {
+                    "id": "",
+                    "target": "[Pokemon:p2c]",
+                    "effectOrder": 0
+                  },
+                  "lastItem": "",
+                  "usedItemThisTurn": false,
+                  "ateBerry": false,
+                  "itemKnockedOff": false,
+                  "trapped": false,
+                  "maybeTrapped": false,
+                  "maybeDisabled": false,
+                  "maybeLocked": false,
+                  "illusion": null,
+                  "transformed": false,
+                  "fainted": true,
+                  "faintQueued": false,
+                  "subFainted": null,
+                  "formeRegression": false,
+                  "types": [
+                    "Dragon",
+                    "Ground"
+                  ],
+                  "baseTypes": [
+                    "Dragon",
+                    "Ground"
+                  ],
+                  "addedType": "",
+                  "knownType": true,
+                  "apparentType": "Dragon/Ground",
+                  "teraType": "Dragon",
+                  "switchFlag": false,
+                  "forceSwitchFlag": false,
+                  "pursuitActivated": false,
+                  "skipPursuit": false,
+                  "newlySwitched": true,
+                  "beingCalledBack": false,
+                  "lastMove": null,
+                  "lastMoveEncore": null,
+                  "lastMoveUsed": null,
+                  "moveThisTurn": "",
+                  "statsRaisedThisTurn": false,
+                  "statsLoweredThisTurn": false,
+                  "hurtThisTurn": null,
+                  "lastDamage": 0,
+                  "attackedBy": [],
+                  "timesAttacked": 0,
+                  "isActive": false,
+                  "activeTurns": 0,
+                  "activeMoveActions": 0,
+                  "previouslySwitchedIn": 0,
+                  "truantTurn": false,
+                  "bondTriggered": false,
+                  "heroMessageDisplayed": false,
+                  "swordBoost": false,
+                  "shieldBoost": false,
+                  "syrupTriggered": false,
+                  "stellarBoostedTypes": [],
+                  "isStarted": false,
+                  "duringMove": false,
+                  "weighthg": 950,
+                  "speed": 154,
+                  "canMegaEvo": null,
+                  "canUltraBurst": null,
+                  "canGigantamax": null,
+                  "canTerastallize": null,
+                  "maxhp": 215,
+                  "baseMaxhp": 215,
+                  "hp": 0,
+                  "set": {
+                    "species": "Garchomp",
+                    "ability": "Rough Skin",
+                    "item": "",
+                    "moves": [
+                      "Earthquake",
+                      "Protect"
+                    ],
+                    "nature": "Hardy",
+                    "evs": {
+                      "hp": 32,
+                      "spe": 32,
+                      "atk": 0,
+                      "def": 0,
+                      "spa": 0,
+                      "spd": 0
+                    },
+                    "level": 50,
+                    "name": "Garchomp",
+                    "ivs": {
+                      "hp": 31,
+                      "atk": 31,
+                      "def": 31,
+                      "spa": 31,
+                      "spd": 31,
+                      "spe": 31
+                    },
+                    "gender": ""
+                  }
+                },
+                {
+                  "m": {},
+                  "baseSpecies": "[Species:salamence]",
+                  "species": "[Species:salamence]",
+                  "speciesState": {
+                    "id": "salamence",
+                    "effectOrder": 0
+                  },
+                  "gender": "F",
+                  "dynamaxLevel": 10,
+                  "gigantamax": false,
+                  "moveSlots": [
+                    {
+                      "move": "Dragon Claw",
+                      "id": "dragonclaw",
+                      "pp": 16,
+                      "maxpp": 16,
+                      "target": "normal",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    },
+                    {
+                      "move": "Protect",
+                      "id": "protect",
+                      "pp": 8,
+                      "maxpp": 8,
+                      "target": "self",
+                      "disabled": false,
+                      "disabledSource": "",
+                      "used": false
+                    }
+                  ],
+                  "ppUps": [
+                    3,
+                    3
+                  ],
+                  "position": 3,
+                  "details": "Salamence, L50, F",
+                  "status": "",
+                  "statusState": {
+                    "id": "",
+                    "effectOrder": 0
+                  },
+                  "volatiles": {},
+                  "hpType": "Dark",
+                  "hpPower": 60,
+                  "baseHpType": "Dark",
+                  "baseHpPower": 60,
+                  "baseStoredStats": {
+                    "hp": 202,
+                    "atk": 155,
+                    "def": 100,
+                    "spa": 130,
+                    "spd": 100,
+                    "spe": 152
+                  },
+                  "storedStats": {
+                    "atk": 155,
+                    "def": 100,
+                    "spa": 130,
+                    "spd": 100,
+                    "spe": 152
+                  },
+                  "boosts": {
+                    "atk": 0,
+                    "def": 0,
+                    "spa": 0,
+                    "spd": 0,
+                    "spe": 0,
+                    "accuracy": 0,
+                    "evasion": 0
+                  },
+                  "baseAbility": "intimidate",
+                  "ability": "intimidate",
+                  "abilityState": {
+                    "id": "intimidate",
+                    "target": "[Pokemon:p2d]",
+                    "effectOrder": 0
+                  },
+                  "item": "",
+                  "itemState": {
+                    "id": "",
+                    "target": "[Pokemon:p2d]",
+                    "effectOrder": 0
+                  },
+                  "lastItem": "",
+                  "usedItemThisTurn": false,
+                  "ateBerry": false,
+                  "itemKnockedOff": false,
+                  "trapped": false,
+                  "maybeTrapped": false,
+                  "maybeDisabled": false,
+                  "maybeLocked": false,
+                  "illusion": null,
+                  "transformed": false,
+                  "fainted": true,
+                  "faintQueued": false,
+                  "subFainted": null,
+                  "formeRegression": false,
+                  "types": [
+                    "Dragon",
+                    "Flying"
+                  ],
+                  "baseTypes": [
+                    "Dragon",
+                    "Flying"
+                  ],
+                  "addedType": "",
+                  "knownType": true,
+                  "apparentType": "Dragon/Flying",
+                  "teraType": "Dragon",
+                  "switchFlag": false,
+                  "forceSwitchFlag": false,
+                  "pursuitActivated": false,
+                  "skipPursuit": false,
+                  "newlySwitched": true,
+                  "beingCalledBack": false,
+                  "lastMove": null,
+                  "lastMoveEncore": null,
+                  "lastMoveUsed": null,
+                  "moveThisTurn": "",
+                  "statsRaisedThisTurn": false,
+                  "statsLoweredThisTurn": false,
+                  "hurtThisTurn": null,
+                  "lastDamage": 0,
+                  "attackedBy": [],
+                  "timesAttacked": 0,
+                  "isActive": false,
+                  "activeTurns": 0,
+                  "activeMoveActions": 0,
+                  "previouslySwitchedIn": 0,
+                  "truantTurn": false,
+                  "bondTriggered": false,
+                  "heroMessageDisplayed": false,
+                  "swordBoost": false,
+                  "shieldBoost": false,
+                  "syrupTriggered": false,
+                  "stellarBoostedTypes": [],
+                  "isStarted": false,
+                  "duringMove": false,
+                  "weighthg": 1026,
+                  "speed": 152,
+                  "canMegaEvo": null,
+                  "canUltraBurst": null,
+                  "canGigantamax": null,
+                  "canTerastallize": null,
+                  "maxhp": 202,
+                  "baseMaxhp": 202,
+                  "hp": 0,
+                  "set": {
+                    "species": "Salamence",
+                    "ability": "Intimidate",
+                    "item": "",
+                    "moves": [
+                      "Dragon Claw",
+                      "Protect"
+                    ],
+                    "nature": "Hardy",
+                    "evs": {
+                      "hp": 32,
+                      "spe": 32,
+                      "atk": 0,
+                      "def": 0,
+                      "spa": 0,
+                      "spd": 0
+                    },
+                    "level": 50,
+                    "name": "Salamence",
+                    "ivs": {
+                      "hp": 31,
+                      "atk": 31,
+                      "def": 31,
+                      "spa": 31,
+                      "spd": 31,
+                      "spe": 31
+                    },
+                    "gender": ""
+                  }
+                }
+              ],
+              "team": "1234",
+              "choice": {
+                "cantUndo": false,
+                "error": "",
+                "actions": [],
+                "forcedSwitchesLeft": 0,
+                "forcedPassesLeft": 0,
+                "zMove": false,
+                "mega": false,
+                "ultra": false,
+                "dynamax": false,
+                "terastallize": false,
+                "switchIns": []
+              }
+            }
+          ],
+          "prng": "4124,63122,38965,57347",
+          "hints": [],
+          "log": [
+            "|t:|1796485149",
+            "|gametype|doubles",
+            "|player|p1|Daniel||",
+            "|player|p2|Opponent||",
+            "|gen|9",
+            "|tier|[Gen 9 Champions] VGC 2026 Reg M-D",
+            "|rule|Species Clause: Limit one of each Pokemon",
+            "|rule|Item Clause: Limit 1 of each item",
+            "|clearpoke",
+            "|poke|p1|Gholdengo, L50|",
+            "|poke|p1|Incineroar, L50, M|",
+            "|poke|p1|Garchomp, L50, F|",
+            "|poke|p1|Salamence, L50, F|",
+            "|poke|p1|Scizor, L50, M|",
+            "|poke|p1|Corviknight, L50, F|",
+            "|poke|p2|Pelipper, L50, F|",
+            "|poke|p2|Raichu, L50, F|",
+            "|poke|p2|Garchomp, L50, M|",
+            "|poke|p2|Salamence, L50, F|",
+            "|poke|p2|Scizor, L50, F|",
+            "|poke|p2|Corviknight, L50, M|",
+            "|teampreview|4",
+            "|split|p1",
+            "|uhtml|otsrequest|<button name=\"send\" value=\"/acceptopenteamsheets\" class=\"button\" style=\"margin-right: 10px;\"><strong>Accept Open Team Sheets</strong></button><button name=\"send\" value=\"/rejectopenteamsheets\" class=\"button\" style=\"margin-top: 10px\"><strong>Deny Open Team Sheets</strong></button>",
+            "",
+            "|split|p2",
+            "|uhtml|otsrequest|<button name=\"send\" value=\"/acceptopenteamsheets\" class=\"button\" style=\"margin-right: 10px;\"><strong>Accept Open Team Sheets</strong></button><button name=\"send\" value=\"/rejectopenteamsheets\" class=\"button\" style=\"margin-top: 10px\"><strong>Deny Open Team Sheets</strong></button>",
+            "",
+            "|",
+            "|t:|1796485149",
+            "|teamsize|p1|4",
+            "|teamsize|p2|4",
+            "|start",
+            "|split|p1",
+            "|uhtmlchange|otsrequest|",
+            "",
+            "|split|p2",
+            "|uhtmlchange|otsrequest|",
+            "",
+            "|split|p1",
+            "|switch|p1a: Gholdengo|Gholdengo, L50|194/194",
+            "|switch|p1a: Gholdengo|Gholdengo, L50|100/100",
+            "|split|p1",
+            "|switch|p1b: Incineroar|Incineroar, L50, M|202/202",
+            "|switch|p1b: Incineroar|Incineroar, L50, M|100/100",
+            "|split|p2",
+            "|switch|p2a: Pelipper|Pelipper, L50, F|137/137",
+            "|switch|p2a: Pelipper|Pelipper, L50, F|100/100",
+            "|split|p2",
+            "|switch|p2b: Raichu|Raichu, L50, F|167/167",
+            "|switch|p2b: Raichu|Raichu, L50, F|100/100",
+            "|-ability|p1b: Incineroar|Intimidate|boost",
+            "|-unboost|p2a: Pelipper|atk|1",
+            "|-unboost|p2b: Raichu|atk|1",
+            "|turn|1",
+            "|-weather|RainDance"
+          ],
+          "queue": [],
+          "formatid": "gen9championsvgc2026regmd"
+        },
+        "opponentChoices": [
+          {
+            "id": "Weather Ball + Nasty Plot",
+            "protocol": "move 1 1, move 1",
+            "weight": 1
+          }
+        ]
+      }
+    ],
+    "nodeBudget": 64,
+    "samplesPerRound": 8,
+    "maxDepth": 1
+  }
+}

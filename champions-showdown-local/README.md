@@ -1,0 +1,46 @@
+# Champions Coach Local för Chromium
+
+Tillägget visar rekommendationer från sparade Showdown-beslut. Det körs separat från kameran och använder samma lokala Reg M-D-motor som projektet `champions-coach`. Tillägget aktiveras via popupen och dess enda värdbehörighet är loopback. Koden låser adressen till `127.0.0.1:48731` och dialogen läser en uttryckligen vald inspelning eller en aktiv lokal inspelningsflik.
+
+## Kör lokalt
+
+Kör från `champions-showdown-local`. Projektet förutsätter att syskonmappen `champions-coach` har sina befintliga beroenden och den pinnade simulatorn byggd.
+
+```powershell
+bun --cwd ../champions-coach run build:sim
+bun run test/fixtures.ts ./fixtures
+bun test --timeout 30000
+bun run server.ts --model fixtures/preview-model.json --capture fixtures/preview-capture.json
+```
+
+En separat Chromium-testprofil kan läsa uppackade mappen `extension` via tilläggssidan. Öppna `http://127.0.0.1:48731/capture?tab=capture-a` och välj **Analysera lokal flik** i popupen. Samma inspelning kan väljas från disk via popupen. För dragval eller tvingat byte kör du servern med motsvarande par av filer med prefix `move` eller `switch`.
+
+## Vad coachen får
+
+- Inspelningen `champions-showdown/1` förankrar offentliga protokollrader, vald spelarsida och eventuell egen request i rum, flik, inspelnings-ID, tur, radgräns och request-ID. Vid flera rum exporteras ett rum åt gången. En `split` använder bara den offentliga halvan. Requestfält kopieras från en tillåten lista för den egna spelarsidan. Främmande requests, privata fält, rader efter gränsen, kontonamn och chatt skickas inte med.
+- En vanlig sparad Showdown-replay i JSON med `log` eller ren protokolltext kan läsas direkt. Importkommandot nedan skapar en versionsmärkt inspelning från en offentlig fil och en separat egen request, om den finns. För drag och byten krävs den egna requesten. För team preview räcker ett matchande offentligt prefix och egna manuella set. Radgränsen anges som antalet råa loggrader före beslutet och ska ligga efter ett komplett event.
+- Serverns lokala modell anger egna sex set, hela alternativa motståndarlag och en seed och modellerad valhistorik per hypotes. Historiken spelas om med Showdown. Ett genererat läge måste ha exakt samma filtrerade offentliga protokollprefix och egen request som inspelningen innan det används. Filerna i `fixtures` använder två alternativa hela lag. En vanlig replay kan kräva manuellt arbete med hypoteser, historik och seed. Verktyget avstår när inget läge matchar. Det finns ingen generell rekonstruktion av en godtycklig offentlig replay.
+- Lagval använder motorns previewfunktion. För dragval förväljs upp till tolv lagliga par per sida och motståndarhypotes för att begränsa lokal söktid. Tvingade ersättare räknas upp av Showdown. Poängen är en heuristik. Popupen visar förslag och skickar inga spelkommandon.
+
+```powershell
+bun run import-replay.ts --public replay.json --own-request request.txt --room battle-local-regmd-1 --tab capture-a --capture local-run-001 --side p1 --turn 1 --through 48 --request-id 2 --output capture.json
+```
+
+Ange filens faktiska radgräns. `request.txt` kan innehålla ett eget `sideupdate`-paket, en ensam `|request|`-rad eller själva requestobjektet.
+
+## Avstängd lokal botliga
+
+```powershell
+New-Item -ItemType Directory -Path runs -Force
+bun run league.ts --local-autoplay --pairs 16 --seed 6625 --log runs/league-repro.json
+```
+
+Flaggan aktiverar endast en isolerad simulering i Bun. Ligan har ingen browser- eller nätverkskoppling. Den byter sida i varje par med gemensamma lag och matchfrö, och använder egna policyfrön. Kandidaten använder viktad lottning med exponent 2,4 och möter fasta lokala referenser med exponent 1 och 4,8. Det här mäter de lokala botpolicyerna på testlagen. Rapporten redovisar vinster, förluster, oavgjorda, avbrutna matcher, ett parbaserat osäkerhetsintervall och en lokal ratingskillnad. Den senare beräknas som `400 × log10(p / (1 − p))` mot respektive referens och beskriver enbart testmiljön.
+
+## Verifiering och källor
+
+Testerna använder en isolerad Showdown-simulator och mockade Chromium-flikar för att testa sid-, flik- och turbindning. HTTP-testet startar och stänger en riktig lokal server. Tilläggsskripten byggs även med Bun för webbläsarmålet. Ett separat test med headless Chrome, en nyskapad tillfällig profil och DevTools via pipe stannade vid starten. Windows rapporterade att Crashpads namngivna pipe stängdes, och Chrome svarade aldrig på det första DevTools-anropet. Körning av popupen i Chromium återstår. Ingen befintlig profil användes under testet.
+
+- [Pokémon Showdowns simulatorprotokoll](https://github.com/smogon/pokemon-showdown/blob/7aa073fb2e466ad984fa24619312f87e42543a46/sim/SIM-PROTOCOL.md)
+- [Pokémon Showdowns simulatorströmmar](https://github.com/smogon/pokemon-showdown/blob/7aa073fb2e466ad984fa24619312f87e42543a46/sim/SIMULATOR.md)
+- [Behörigheter för Chromium-tillägg](https://developer.chrome.com/docs/extensions/develop/concepts/declare-permissions)

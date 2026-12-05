@@ -8,6 +8,7 @@ declare module 'pokemon-showdown' {
     static fromJSON(state: unknown): Battle;
     toJSON(): unknown;
     makeRequest(type: string): void;
+    spreadModify(baseStats: Record<string, number>, set: unknown): Record<string, number>;
     prng: PRNG;
     p1: any;
     p2: any;
@@ -24,9 +25,6 @@ declare module 'pokemon-showdown' {
     validTargetLoc(loc: number, pokemon: unknown, target: string): boolean;
     choose(side: 'p1' | 'p2', input: string): boolean;
   }
-  export class TeamValidator { constructor(format: string); validateTeam(team: unknown[]): string[] | null; }
+  export class TeamValidator { constructor(format: string); validateTeam(team: unknown[]): string[] | null; validateSet(set: unknown, teamHas: Record<string, number>): string[] | null; }
   export const Dex: any;
 }
-
-
-
