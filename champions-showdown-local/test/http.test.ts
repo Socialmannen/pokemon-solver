@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 test('loopback serves a sanitized capture and accepts a deliberate local recommendation request', async () => {
   const process = Bun.spawn([Bun.argv[0]!, 'run', 'server.ts', '--model', 'fixtures/preview-model.json',
-    '--capture', 'fixtures/preview-capture.json'], { stdout: 'pipe', stderr: 'pipe' });
+    '--capture', 'fixtures/preview-capture.json', '--local-room'], { stdout: 'pipe', stderr: 'pipe' });
   try {
     const reader = process.stdout.getReader();
     try {
@@ -25,6 +25,16 @@ test('loopback serves a sanitized capture and accepts a deliberate local recomme
     const capture = JSON.parse(match![1]!);
     expect((await requestAdvice(capture)).recommendation.protocol).toStartWith('team ');
     expect((await fetch(origin + '/capture?tab=wrong-tab')).status).toBe(404);
+    const room = origin + '/battle-coach?tab=capture-a&room=battle-local-regmd-1';
+    expect((await fetch(room)).status).toBe(200);
+    const state = room.replace('/battle-coach?', '/battle-coach/state?');
+    const observation = await (await fetch(state)).json();
+    expect(observation.own.side).toBe('p1');
+    expect(observation.own.request.side.id).toBe('p1');
+    expect(observation.lines).not.toContain('|split|p2');
+    expect((await requestAdvice(observation)).phase).toBe('teampreview');
+    expect((await fetch(state.replace('capture-a', 'other-tab'))).status).toBe(404);
+    expect((await fetch(state, { method: 'POST', body: '{}' })).status).toBe(404);
     expect((await fetch(origin + '/recommend', {
       method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://play.pokemonshowdown.com' }, body: '{}',
     })).status).toBe(403);

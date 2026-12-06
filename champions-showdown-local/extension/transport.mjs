@@ -1,15 +1,17 @@
 import { captureAddress, origin, wireObservation } from './protocol.mjs';
 
-export async function activeCapture(tabs) {
+export async function activeCapture(tabs, kind = 'saved') {
   const [before] = await tabs.query({ active: true, currentWindow: true });
-  const tab = captureAddress(before?.url);
-  const response = await tabs.sendMessage(before.id, { type: 'read-local-capture', query: new URL(before.url).search });
+  const binding = captureAddress(before?.url, kind);
+  const message = { type: 'read-local-capture', kind, query: new URL(before.url).search };
+  const response = await tabs.sendMessage(before.id, message);
   const input = JSON.parse(response?.text ?? 'null');
-  if (response?.url !== before.url || input?.source?.tab !== tab) throw new Error('Fel lokal inspelningsflik');
+  if (response?.url !== before.url || input?.source?.tab !== (typeof binding === 'string' ? binding : binding.tab) ||
+      (typeof binding !== 'string' && input?.source?.room !== binding.room)) throw new Error('Fel lokal flik, rum eller stängt beslut');
   const verify = async () => {
     const [after] = await tabs.query({ active: true, currentWindow: true });
     if (after?.id !== before.id || after?.url !== before.url) throw new Error('Fliken ändrades under analysen');
-    const current = await tabs.sendMessage(after.id, { type: 'read-local-capture', query: new URL(after.url).search });
+    const current = await tabs.sendMessage(after.id, message);
     if (current?.url !== response.url || current?.text !== response.text) throw new Error('Beslutspunkten ändrades under analysen');
   };
   await verify();

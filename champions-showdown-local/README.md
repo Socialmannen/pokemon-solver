@@ -1,6 +1,6 @@
 # Champions Coach Local för Chromium
 
-Tillägget visar rekommendationer från sparade Showdown-beslut. Det körs separat från kameran och använder samma lokala Reg M-D-motor som projektet `champions-coach`. Tillägget aktiveras via popupen och dess enda värdbehörighet är loopback. Koden låser adressen till `127.0.0.1:48731` och dialogen läser en uttryckligen vald inspelning eller en aktiv lokal inspelningsflik.
+Tillägget visar rekommendationer från sparade Showdown-beslut. Det körs separat från kameran och använder samma lokala Reg M-D-motor som projektet `champions-coach`. Tillägget aktiveras via popupen och dess enda värdbehörighet är loopback. Koden låser adressen till `127.0.0.1:48731` och dialogen läser en vald inspelning, en lokal inspelningsflik eller ett uttryckligen valt lokalt simulatorrum.
 
 ## Kör lokalt
 
@@ -13,7 +13,7 @@ bun test --timeout 30000
 bun run server.ts --model fixtures/preview-model.json --capture fixtures/preview-capture.json
 ```
 
-En separat Chromium-testprofil kan läsa uppackade mappen `extension` via tilläggssidan. Öppna `http://127.0.0.1:48731/capture?tab=capture-a` och välj **Analysera lokal flik** i popupen. Samma inspelning kan väljas från disk via popupen. För dragval eller tvingat byte kör du servern med motsvarande par av filer med prefix `move` eller `switch`.
+En separat Chromium-testprofil kan läsa uppackade mappen `extension` via tilläggssidan. Öppna `http://127.0.0.1:48731/capture?tab=capture-a` och välj **Analysera sparad flik** i popupen. Samma inspelning kan väljas från disk via popupen. För dragval eller tvingat byte kör du servern med motsvarande par av filer med prefix `move` eller `switch`.
 
 ## Vad coachen får
 
@@ -27,6 +27,18 @@ bun run import-replay.ts --public replay.json --own-request request.txt --room b
 ```
 
 Ange filens faktiska radgräns. `request.txt` kan innehålla ett eget `sideupdate`-paket, en ensam `|request|`-rad eller själva requestobjektet.
+
+## Skrivskyddat lokalt simulatorrum
+
+Kör från `champions-showdown-local` med ett fiktivt modellunderlag:
+
+```powershell
+bun run server.ts --model fixtures/move-model.json --local-room
+```
+
+Öppna `http://127.0.0.1:48731/battle-coach?tab=capture-a&room=battle-local-regmd-1`. Klicka **Analysera lokalt matchrum** i tillägget. Använd `preview-model.json`, `move-model.json` eller `switch-model.json` för att starta den lokala simulatorn vid respektive beslut. Testläget använder första hypotesen och dess förhandsvalda historik för att driva ett separat Showdown-test. Motorn bedömer samtliga kompatibla modellhypoteser.
+
+Testfliken tar emot en observation från Showdowns normala åskådarekanal och den egna spelarsidans request. Tillägget kan bara läsa den aktiva loopback-fliken med rätt rum och flik-ID. Det gör en ny kontroll före visning och döljer rådet om tur, request, rum eller flik ändras medan popupen är öppen. HTTP-gränssnittet har inga spelkommandon. Inkoppling till den vanliga Showdown-webbklienten och validering mot externa rum återstår.
 
 ## Avstängd lokal botliga
 

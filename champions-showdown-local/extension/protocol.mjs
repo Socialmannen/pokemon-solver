@@ -104,11 +104,13 @@ export function readObservation(input, expected) {
   return { version, source, side: expected.side, cutoff: { turn, through, requestId: request ? entry.requestId : null }, events, request };
 }
 
-export function captureAddress(url) {
+export function captureAddress(url, kind = 'saved') {
   if (typeof url !== 'string') throw new Error('Byt till en lokal inspelningsflik');
   const address = new URL(url);
-  if (address.origin !== origin || address.pathname !== '/capture') throw new Error('Byt till en lokal inspelningsflik');
-  return string(address.searchParams.get('tab'), 'flik');
+  const path = kind === 'room' ? '/battle-coach' : '/capture';
+  if (address.origin !== origin || address.pathname !== path) throw new Error(kind === 'room' ? 'Byt till ett lokalt matchrum' : 'Byt till en lokal inspelningsflik');
+  const tab = string(address.searchParams.get('tab'), 'flik');
+  return kind === 'room' ? { tab, room: string(address.searchParams.get('room'), 'rum') } : tab;
 }
 
 export function wireObservation(input, expected) {

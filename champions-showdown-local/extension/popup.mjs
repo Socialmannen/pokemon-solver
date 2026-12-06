@@ -3,11 +3,13 @@ import { activeCapture, requestAdvice } from './transport.mjs';
 
 const result = document.querySelector('#result');
 let generation = 0;
+let stopWatching;
 async function show(operation) {
+  stopWatching?.();
   const token = ++generation;
   result.textContent = 'Analyserar lokalt…';
   try {
-    const report = await operation();
+    const report = await operation(token);
     if (token !== generation) return;
     const recommendation = report.recommendation;
     result.textContent = recommendation ? [
@@ -22,12 +24,46 @@ async function show(operation) {
   }
 }
 
-document.querySelector('#from-tab').addEventListener('click', () => show(async () => {
-  const { input, verify } = await activeCapture(chrome.tabs);
-  const report = await requestAdvice(input);
-  await verify();
-  return report;
-}));
+function watch(token, verify) {
+  let checking = false;
+  const check = async () => {
+    if (token !== generation || checking) return;
+    checking = true;
+    try {
+      await verify();
+    } catch {
+      if (token !== generation) return;
+      ++generation;
+      stopWatching?.();
+      result.textContent = 'Beslutspunkten är inaktuell eller stängd.';
+    } finally {
+      checking = false;
+    }
+  };
+  const interval = setInterval(check, 250);
+  const events = [chrome.tabs.onActivated, chrome.tabs.onRemoved, chrome.tabs.onUpdated];
+  for (const event of events) event.addListener(check);
+  stopWatching = () => {
+    clearInterval(interval);
+    for (const event of events) event.removeListener(check);
+    stopWatching = undefined;
+  };
+}
+
+function analyzeTab(kind) {
+  return show(async token => {
+    const { input, verify } = await activeCapture(chrome.tabs, kind);
+    if (token !== generation) return {};
+    watch(token, verify);
+    const report = await requestAdvice(input);
+    await verify();
+    return report;
+  });
+}
+
+document.querySelector('#from-tab').addEventListener('click', () => analyzeTab('saved'));
+document.querySelector('#from-room').addEventListener('click', () => analyzeTab('room'));
+addEventListener('pagehide', () => stopWatching?.());
 
 document.querySelector('#from-file').addEventListener('submit', event => {
   event.preventDefault();
