@@ -93,3 +93,21 @@ test('autoplay requires opt-in and completes a separate local league with prespe
   const capped = runLeague({ ...options, pairs: 1, maxTurns: 1, localAutoplay: true });
   expect(capped.summary.some(row => row.timeouts > 0)).toBe(true);
 }, 30_000);
+
+test('preview can use public genders without a replay seed, while a move requires a model', () => {
+  const model = structuredClone(models[0]!);
+  for (const scenario of model.hypotheses) {
+    Reflect.deleteProperty(scenario, 'seed');
+    Reflect.deleteProperty(scenario, 'history');
+  }
+  const { observation, expected } = structuredClone(frames[0]!);
+  const pokemon = observation.own.request.side.pokemon.find(mon => mon.details.startsWith('Incineroar,'));
+  if (!pokemon) throw Error('The preview fixture needs a gendered active species');
+  const old = pokemon.details;
+  pokemon.details = old.replace(/, [MF]$/, old.endsWith(', M') ? ', F' : ', M');
+  observation.lines = observation.lines.map(line => line === '|poke|p1|' + old + '|' ? '|poke|p1|' + pokemon.details + '|' : line);
+  expect(recommend(model, observation, expected).status).toBe('complete');
+
+  const move = frames[1]!;
+  expect(recommend(model, move.observation, move.expected).status).toBe('model-required');
+});

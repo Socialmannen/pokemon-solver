@@ -51,6 +51,20 @@ Bygg den [officiella Showdown-klienten](https://github.com/smogon/pokemon-showdo
     $env:CHAMPIONS_OFFICIAL_CLIENT = '<sökväg till det byggda klientrepot>'
     node test/standard-client-browser.cjs
 
+## Full lokal server
+
+Det separata serverprovet använder samma byggda officiella webbläsarklient som ovan och den pinnade Showdown-servern i `champions-coach/node_modules/pokemon-showdown`. Kör från ren checkout med Node 24, Bun, de byggda motorberoendena, klientfilerna och Playwrights Chromium:
+
+    cd champions-coach
+    bun install --frozen-lockfile
+    bun run build:sim
+    cd ../champions-showdown-local
+    node test/full-server-browser.cjs
+
+Ange `CHAMPIONS_OFFICIAL_CLIENT` och Playwrights sökvägar enligt ovan. Provet startar den riktiga servern på loopback-port 48732 med två tillfälliga fiktiva utvecklingsgäster och en lokal direktutmaning. Ingen publik laddersökning används. Testet verifierar klientens normala egna requests och att servern accepterar dragparet som den syntetiska testspelaren skickar. Tillägget är skrivskyddat. Testservern utan autentisering ska enbart köras på loopback.
+
+Lagvalet kräver laghypoteser men klarar sig utan seed och valhistorik. Synliga könsmarkeringar från lagförhandsvisningen binder ospecificerade hypoteser. Den första turens lagliga dragpar verifieras i den kontrollerade matchen med förberedd plockordning, simuleringsseed och hypoteslag. En dragbegäran utan modellerad seed och valhistorik ger ett meddelande om saknad modell. Oförenliga hypoteser ger inget råd. Provet verifierar en första dragbegäran och ett sent svar i den fulla servern. Tvingat byte täcks av det separata protokollprovet.
+
 ## Avstängd lokal botliga
 
 ```powershell

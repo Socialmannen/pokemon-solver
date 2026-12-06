@@ -10,7 +10,7 @@ import { format, ownRequest, publicProtocol, readObservation, version } from './
 export const formatid = 'gen9championsvgc2026regmd';
 export const revision = '7aa073fb2e466ad984fa24619312f87e42543a46';
 export type Side = 'p1' | 'p2';
-export type Set = PreviewInput['own'][number];
+export type Set = PreviewInput['own'][number] & { gender?: 'M' | 'F' | 'N' };
 export type Source = { room: string; tab: string; capture: string };
 type Step = Partial<Record<Side, string>>;
 export type Scenario = {
@@ -57,6 +57,21 @@ export function modelBattle(model: Model, hypothesis: Scenario) {
   return battle;
 }
 
+function observedGenders(team: Set[], side: Side, log: string[]) {
+  const preview = log.flatMap(line => {
+    const [, event, player, details] = line.split('|');
+    return event === 'poke' && player === side && details ? [details.split(', ')] : [];
+  });
+  if (preview.length !== team.length) return team;
+  const normalized = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return team.map((set, index) => {
+    const [species, ...details] = preview[index]!;
+    const gender = details.find((value): value is 'M' | 'F' => value === 'M' || value === 'F');
+    return !set.gender && gender && species && normalized(set.species) === normalized(species)
+      ? { ...set, gender } : set;
+  });
+}
+
 function equal(left: unknown, right: unknown) {
   return JSON.stringify(left) === JSON.stringify(right);
 }
@@ -88,12 +103,25 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
     const [, event, side, details] = line.split('|');
     return event === 'poke' && side === other(model.side) ? [details.split(',')[0]] : [];
   });
+  const hasReplay = (hypothesis: Scenario) => Array.isArray(hypothesis.seed) && Array.isArray(hypothesis.history);
+  if (phase !== 'teampreview' && !model.hypotheses.some(hasReplay)) {
+    return { status: 'model-required', reason: 'Drag och byten kräver simuleringsseed och valhistorik i en kompatibel hypotes', cutoff };
+  }
+  const observedOwn = observedGenders(model.own, model.side, observation.events);
   const compatible = model.hypotheses.flatMap(hypothesis => {
-    const battle = modelBattle(model, hypothesis);
-    if (battle.ended || battle.turn !== cutoff.turn || battle[model.side].requestState !== phase ||
-        !equal(publicProtocol(publicLog(battle)), observation.events) ||
-        (request && !equal(ownRequest(battle[model.side].activeRequest, model.side), request))) return [];
-    return [{ hypothesis, battle }];
+    if (phase !== 'teampreview' && !hasReplay(hypothesis)) return [];
+    const observedHypothesis = { ...hypothesis, opponent: observedGenders(hypothesis.opponent, other(model.side), observation.events) };
+    const recreate = (own: Set[], scenario: Scenario) => phase === 'teampreview'
+      ? start(own, scenario.opponent, model.side, [1, 2, 3, 4])
+      : modelBattle({ ...model, own }, scenario);
+    const matches = (battle: Battle) => !battle.ended && battle.turn === cutoff.turn && battle[model.side].requestState === phase &&
+      equal(publicProtocol(publicLog(battle)), observation.events) &&
+      (!request || equal(ownRequest(battle[model.side].activeRequest, model.side), request));
+    // Keep the original RNG draws in saved demonstrations when they already
+    // match. For a real first request, the preview exposes assigned genders.
+    const original = phase !== 'teampreview' ? recreate(model.own, hypothesis) : undefined;
+    const battle = original && matches(original) ? original : recreate(observedOwn, observedHypothesis);
+    return matches(battle) ? [{ hypothesis: observedHypothesis, battle }] : [];
   });
   if (!compatible.length) return { status: 'unmatched', reason: 'Ingen lokal hypotes matchar den offentliga loggen och din request', cutoff };
   if (phase === 'teampreview') {

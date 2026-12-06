@@ -3,18 +3,20 @@ import { join, normalize, resolve, sep } from 'node:path';
 const checkout = resolve(Bun.argv[2] ?? '');
 const files = join(checkout, 'play.pokemonshowdown.com');
 const port = 48733;
+const assetsOnly = Bun.argv.includes('--assets-only');
 const phases = ['preview', 'move', 'switch'];
 const captures = await Promise.all(phases.map(phase => Bun.file(join('fixtures', phase + '-capture.json')).json()));
 if (!await Bun.file(join(files, 'js', 'client-main.js')).exists()) throw new Error('Build the official Showdown client first');
 const sockets = new Set<import('bun').ServerWebSocket<unknown>>();
 const response = (body: BodyInit | null, status = 200) => new Response(body, { status, headers: {
-  'Content-Security-Policy': "connect-src 'self' ws://127.0.0.1:48733; frame-src 'none'",
+  'Content-Security-Policy': "connect-src 'self' ws://127.0.0.1:" + (assetsOnly ? '48732' : '48733') + "; frame-src 'none'",
   'Cache-Control': 'no-store',
 }});
 Bun.serve({
   hostname: '127.0.0.1', port,
   async fetch(request, server) {
     const url = new URL(request.url);
+    if (assetsOnly && (request.method !== 'GET' || url.pathname === '/showdown/websocket')) return response(null, 404);
     if (url.pathname === '/showdown/websocket') {
       return server.upgrade(request, { data: {} }) ? undefined : response(null, 400);
     }
