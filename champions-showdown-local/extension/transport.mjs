@@ -57,7 +57,12 @@ export async function activeStandardClient(tabs, scripting, hosted = false) {
     if (hosted) return address.origin === officialPlayOrigin && !address.username && !address.password;
     return address.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(address.hostname);
   };
-  if (hosted && (!tab?.id || !eligible(tab.url))) throw new Error('Välj en flik på play.pokemonshowdown.com');
+  if (hosted && (!tab?.id || !eligible(tab.url))) {
+    if (tab?.url && new URL(tab.url).origin === 'https://replay.pokemonshowdown.com') {
+      throw new Error('Det här är en replay. Välj Granska officiell replay.');
+    }
+    throw new Error('Välj en flik på play.pokemonshowdown.com');
+  }
   if (!tab?.id || !eligible(tab.url)) throw new Error('Välj ett matchrum i den lokalt körda Showdown-klienten');
   async function read() {
     const [current] = await tabs.query({ active: true, currentWindow: true });
@@ -68,6 +73,19 @@ export async function activeStandardClient(tabs, scripting, hosted = false) {
     const [frame] = await scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN',
       func: readStandardClient, args: [publicCommands, official] });
     const view = frame?.result;
+    if (view?.unavailable) {
+      const reasons = {
+        room: 'Öppna själva matchrummet i Showdown-fliken.',
+        disconnected: 'Showdown-klienten är inte ansluten. Vänta tills anslutningen är tillbaka.',
+        format: 'Det valda rummet är inte Champions VGC Reg M-D-dubblar. BSS och Random Battle stöds inte.',
+        ended: 'Matchen är avslutad. Öppna dess replay och välj Granska officiell replay.',
+        request: 'Showdown har ännu inget eget val för dig. Vänta tills lagval, drag eller byte visas.',
+        choice: 'Du har börjat eller skickat ett val. Analysera innan första valet på nästa begäran.',
+        catchup: 'Vänta tills matchanimationerna hunnit ikapp.',
+        log: 'Tillägget kunde inte läsa den synliga matchloggen.',
+      };
+      throw new Error(reasons[view.unavailable] ?? 'Inget öppet eget Showdown-val');
+    }
     if (!view || !frame.documentId) throw new Error(hosted
       ? 'Inget öppet eget val i Champions Reg M-D-dubblar' : 'Inget öppet eget Showdown-val');
     const channel = hosted ? officialCapture : 'standard-client';

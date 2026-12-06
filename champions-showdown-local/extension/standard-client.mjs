@@ -3,28 +3,37 @@
 export function readStandardClient(allowedCommands, official) {
   if (official ? location.origin !== official.origin :
     location.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(location.hostname)) return null;
+  const unavailable = reason => official ? { unavailable: reason } : null;
+  const isBattle = room => /^battle-[a-z0-9-]+$/.test(room?.id ?? '');
   const modern = globalThis.PS?.room;
-  const classic = globalThis.app?.curRoom;
+  const app = globalThis.app;
+  const sideRoom = app?.curSideRoom;
+  const classic = isBattle(sideRoom) && (!isBattle(app?.curRoom) || location.pathname === '/' + sideRoom.id)
+    ? sideRoom : app?.curRoom;
   const room = modern ?? classic;
-  const connected = modern ? globalThis.PS.connection?.connected === true : globalThis.app?.socket?.readyState === 1;
-  if (!connected || !room || (modern && room.connected !== true) || !/^battle-[a-z0-9-]+$/.test(room.id)) return null;
-  if (official && !new RegExp('^battle-' + official.formatId + '-[0-9]+(?:-[a-z0-9]+pw)?$').test(room.id)) return null;
+  if (!isBattle(room)) return unavailable('room');
+  const connected = modern ? globalThis.PS.connection?.connected === true : app?.socket?.readyState === 1;
+  if (!connected || (modern && room.connected !== true)) return unavailable('disconnected');
+  if (official && !new RegExp('^battle-' + official.formatId + '-[0-9]+(?:-[a-z0-9]+pw)?$').test(room.id)) return unavailable('format');
+  if (room.battle?.ended) return unavailable('ended');
   const request = room.request;
   const side = modern ? room.side?.id : room.side;
   if (!['p1', 'p2'].includes(side) || request?.side?.id !== side || request.wait ||
-      !Number.isSafeInteger(request.rqid) || request.rqid < 0 || !Array.isArray(request.side.pokemon)) return null;
+      !Number.isSafeInteger(request.rqid) || request.rqid < 0 || !Array.isArray(request.side.pokemon)) return unavailable('request');
 
   // A recommendation is a complete decision. Leave partially entered or
   // already submitted decisions to the standard client's controls.
   const choices = modern ? room.choices : room.choice;
   if (choices?.waiting || choices?.serializedChoice || choices?.current?.move ||
       choices?.choices?.some(choice => choice && choice !== 'pass') ||
-      (!modern && choices?.teamPreview?.slice?.(0, choices.count)?.some?.(Boolean))) return null;
+      (!modern && (choices?.done > 0 || ['movetarget', 'switchposition', 'switch2'].includes(choices?.type)))) {
+    return unavailable('choice');
+  }
 
   const battle = room.battle;
   const queue = battle?.stepQueue;
-  if (battle?.ended || !Array.isArray(queue) || !Number.isSafeInteger(battle.currentStep) ||
-      battle.currentStep < queue.length || queue.length > 15_000) return null;
+  if (!Array.isArray(queue) || !Number.isSafeInteger(battle.currentStep) || queue.length > 15_000) return unavailable('log');
+  if (battle.currentStep < queue.length) return unavailable('catchup');
 
   const pick = (value, names) => Object.fromEntries(names.filter(name => ['string', 'number', 'boolean'].includes(typeof value?.[name]))
     .map(name => [name, value[name]]));

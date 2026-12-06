@@ -59,7 +59,27 @@ test('hosted client reads only the own decision and never enables advice from cl
   room.request.rqid++;
   await expect(observed.verify()).rejects.toThrow('ändrades');
   room.id = 'battle-gen9championsbssregmd-123';
-  expect(actual()).toBeNull();
+  expect(actual()).toEqual({ unavailable: 'format' });
+});
+
+test('classic hosted team preview is readable before a pick, including in the side pane', async () => {
+  const preview = await Bun.file('fixtures/preview-capture.json').json();
+  const room = { id: 'battle-' + id, side: 'p1', request: { ...preview.own.request, rqid: 20 },
+    choice: { count: 4, done: 0, teamPreview: [1, 2, 3, 4, 5, 6], choices: [] },
+    battle: { stepQueue: preview.lines, currentStep: preview.lines.length, ended: false } };
+  const app = { socket: { readyState: 1 }, curRoom: { id: '' }, curSideRoom: room };
+  const get = Function('location', 'globalThis', 'return (' + readStandardClient.toString() + ')');
+  const read = get(new URL(liveUrl), { app });
+  const official = { origin: officialPlayOrigin, formatId: officialFormatId, tiers: officialTiers };
+  expect(read(publicCommands, official).request.teamPreview).toBe(true);
+  room.choice.done = 1;
+  expect(read(publicCommands, official)).toEqual({ unavailable: 'choice' });
+  room.choice.done = 0;
+  room.battle.currentStep--;
+  expect(read(publicCommands, official)).toEqual({ unavailable: 'catchup' });
+  room.battle.currentStep++;
+  room.battle.ended = true;
+  expect(read(publicCommands, official)).toEqual({ unavailable: 'ended' });
 });
 
 test('replay review summarizes a completed doubles log without account names or chat', () => {
