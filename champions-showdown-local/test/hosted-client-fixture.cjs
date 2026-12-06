@@ -1,19 +1,26 @@
 const assert = require('node:assert/strict');
 
-async function verifyHostedFixture(browser, snapshot, training) {
+async function verifyHostedFixture(browser, snapshot, preview) {
   const id = 'gen9championsvgc2026regmd-123';
   const room = 'battle-' + id;
   const official = 'https://play.pokemonshowdown.com/' + room;
   const replay = 'https://replay.pokemonshowdown.com/' + id;
-  const fixture = { id: room, connected: true, side: { id: snapshot.side }, choices: { choices: [] },
-    request: { ...snapshot.own.request, rqid: 19, opponent: 'PRIVATE_SET' },
-    battle: { stepQueue: snapshot.lines, currentStep: snapshot.lines.length, ended: false } };
-  const script = 'globalThis.PS = {connection: {connected: true}, room: ' + JSON.stringify(fixture).replace(/</g, '\\u003c') + '};';
+  const previewRoom = 'battle-gen9championsvgc2026regmd-456';
+  const opening = 'https://play.pokemonshowdown.com/' + previewRoom;
+  const mock = (id, capture) => {
+    const fixture = { id, connected: true, side: { id: capture.side }, choices: { choices: [] },
+      request: { ...capture.own.request, rqid: 19, opponent: 'PRIVATE_SET' },
+      battle: { stepQueue: capture.lines, currentStep: capture.lines.length, ended: false } };
+    return '<script>globalThis.PS = {connection: {connected: true}, room: ' +
+      JSON.stringify(fixture).replace(/</g, '\\u003c') + '};</script>';
+  };
   let requestedReplay = 0;
   await browser.route(/^https?:/, async route => {
     const url = route.request().url();
     if (new URL(url).origin === 'http://127.0.0.1:48731') return route.continue();
-    if (url === official) return route.fulfill({ contentType: 'text/html', body: '<script>' + script + '</script>' });
+    if (url === official || (preview && url === opening)) return route.fulfill({
+      contentType: 'text/html', body: url === official ? mock(room, snapshot) : mock(previewRoom, preview),
+    });
     if (url === replay) return route.fulfill({ contentType: 'text/html', body: '<h1>Replay fixture</h1>' });
     if (url === replay + '.log') {
       requestedReplay++;
@@ -46,23 +53,33 @@ async function verifyHostedFixture(browser, snapshot, training) {
   const unconfirmed = await fetch('http://127.0.0.1:48731/training', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
   });
-  assert.equal(unconfirmed.status, training ? 403 : 409);
-  if (training) {
-    const wrongRoom = structuredClone(input);
-    wrongRoom.expected.room = wrongRoom.observation.source.room = wrongRoom.observation.own.source.room =
-      'battle-gen9championsvgc2026regmd-456';
-    const unmatched = await fetch('http://127.0.0.1:48731/training', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...wrongRoom, trainingConfirmed: true }),
+  assert.equal(unconfirmed.status, preview ? 403 : 409);
+  if (preview) {
+    const advice = async () => {
+      const response = popup.waitForResponse(response => response.url() === 'http://127.0.0.1:48731/training');
+      await popup.locator('#official-training').evaluate(form => {
+        form.querySelector('input').checked = true;
+        form.requestSubmit();
+      });
+      return (await response).json();
+    };
+    await page.goto(opening);
+    await page.bringToFront();
+    const first = await advice();
+    assert.equal(first.status, 'complete', first.reason ?? first.error);
+    assert.equal(first.phase, 'teampreview');
+    assert.match(first.recommendation.protocol, /^team [1-6]{4}$/);
+    await popup.waitForFunction(() => document.querySelector('#result').textContent.includes('Rekommendation'));
+    await page.evaluate(() => {
+      const log = globalThis.PS.room.battle.stepQueue;
+      const index = log.findIndex(line => line.startsWith('|poke|p2|Tyranitar,'));
+      log[index] = log[index].replace('Tyranitar', 'Vaporeon');
     });
-    assert.equal(unmatched.status, 409);
-    assert.match((await unmatched.json()).error, /träningsmodellen/);
-    const advice = popup.waitForResponse(response => response.url() === 'http://127.0.0.1:48731/training');
-    await popup.locator('#official-training').evaluate(form => {
-      form.querySelector('input').checked = true;
-      form.requestSubmit();
-    });
-    const output = await (await advice).json();
+    await popup.waitForFunction(() => document.querySelector('#result').textContent.includes('inaktuell'));
+    const refused = await advice();
+    assert.match(refused.error, /katalogen.*Vaporeon/);
+    await page.goto(official);
+    const output = await advice();
     assert.equal(output.status, 'complete', output.reason ?? output.error);
     assert.equal(output.phase, 'move');
     assert.equal(output.modelBasis, 'observed-opening');
@@ -83,7 +100,8 @@ async function verifyHostedFixture(browser, snapshot, training) {
     assert.equal(await popup.locator('#training-consent').isChecked(), false);
     await page.evaluate(() => { globalThis.PS.room.request.rqid++; });
     await popup.waitForFunction(() => document.querySelector('#result').textContent.includes('inaktuell'));
-    console.log(JSON.stringify({ officialTrainingFixture: true, recommendation: output.recommendation.protocol,
+    console.log(JSON.stringify({ officialTrainingFixture: true, preview: first.recommendation.protocol,
+      missingCatalogEntryBlocked: true, recommendation: output.recommendation.protocol,
       consentReset: true, staleRecommendationCleared: true }));
   }
 

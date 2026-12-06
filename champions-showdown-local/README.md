@@ -16,11 +16,13 @@ Skrivskyddad lägeskontroll är standard för officiella liveflikar. BSS Reg M-D
 
 Använd läget för orankad VGC Reg M-D-träning med en införstådd motståndare. Popupen utgår från din bekräftelse. Smogon förbjuder direkt spelhjälp i sina turneringar. Verifieringen gäller en isolerad klientfixture. Ladder saknar verifiering. [Showdowns regler](https://pokemonshowdown.com/rules), [Smogons turneringsregler](https://www.smogon.com/forums/threads/tournament-rules-and-general-guidelines.3642760/)
 
-1. Ladda om tillägget. Välj **Läs officiellt matchläge** när du har ett öppet val och kopiera rum och spelarsida från statusen.
-2. Kopiera `fixtures/preview-model.json` till en egen `training-model.json`, exempelvis i `$env:TEMP`. Ange rummet i `source.room`, sidan i `side` och sätt både `source.tab` och `source.capture` till `official-client`. Byt ut exempeluppgifterna mot dina sex kompletta set i lagförhandsvisningens ordning och minst ett viktat, komplett sexmannalag som motståndarhypotes i synlig lagordning. Ange varje sets fyra drag, förmåga, föremål, nature, nivå och statspoäng i `evs`. Ta bort `seed` och `history` ur hypoteserna för att använda den observerade matchloggen.
-3. Om inspektionsservern redan körs, stoppa den och starta i `champions-showdown-local` med `bun run server.ts --model "$env:TEMP\training-model.json" --official-training`. Öppna **Experimentellt träningsläge** i popupen på matchfliken, markera bekräftelsen och välj **Visa träningsråd**. Bekräftelsen gäller ett klick. Coachen visar rådet och du gör valet i klienten.
+1. Exportera ditt sexmannalag från Showdown Teambuilder och spara exporten som en lokal textfil, exempelvis `team.txt` i din användarmapp. Använd samma lagordning som i matchen.
+2. Starta från `champions-showdown-local` med `bun run server.ts --official-training --team "$env:USERPROFILE\team.txt"`. Kör en server åt gången. Samma server fungerar för lägeskontroll och använder lagimporten i varje nytt rum. Rum och sida kommer från din aktuella begäran.
+3. Ladda om tillägget. Öppna **Experimentellt träningsläge** på matchfliken, markera bekräftelsen och välj **Visa träningsråd** innan du påbörjar ditt val. Bekräftelsen gäller ett klick.
 
-`node test/standard-client-browser.cjs --hosted-training-fixture` kör den fiktiva matchfliken mot den lokala motorn, visar ett verkligt råd och kontrollerar att det försvinner vid nästa begäran.
+Motståndarhypoteserna använder kompletta set för den synliga laguppställningen. Den medföljande katalogen har begränsad arttäckning och dess set är modellantaganden. Lägg till `--opponents sökväg.json` för att använda en lokal Reg M-D-katalog från `champions-coach`s `import:sets`. Katalogens set kombineras till lagliga lag och modellen kontrollerar dem mot observerat spel. Katalogvikter för enskilda set ger inga observerade lagfrekvenser. Om en art saknar komplett set eller observationerna inte går ihop avstår coachen. En explicit rumsbunden `--model` fungerar fortfarande för förberedda prov.
+
+`node test/standard-client-browser.cjs --hosted-training-fixture` startar motorn med en syntetisk lagimport och lokal katalog. Provet kontrollerar lagval och dragpar i två separata fiktiva rum, avstående när ett set saknas och att gamla råd försvinner.
 
 ## Kör lokalt
 

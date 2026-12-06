@@ -6,6 +6,7 @@ const { join, resolve } = require('node:path');
 const { tmpdir } = require('node:os');
 const { chromium } = require(process.env.CHAMPIONS_PLAYWRIGHT_MODULE || 'playwright');
 const { verifyHostedFixture } = require('./hosted-client-fixture.cjs');
+const { Teams } = require('../../champions-coach/node_modules/pokemon-showdown/dist/sim/teams.js');
 
 const root = resolve(__dirname, '..');
 const checkout = resolve(process.env.CHAMPIONS_OFFICIAL_CLIENT || '');
@@ -56,20 +57,20 @@ async function main() {
       let serverArgs = ['--inspect-only'];
       if (training) {
         const model = JSON.parse(await readFile(join(root, 'fixtures', 'move-model.json'), 'utf8'));
-        model.source = { room: 'battle-gen9championsvgc2026regmd-123', tab: 'official-client', capture: 'official-client' };
-        for (const hypothesis of model.hypotheses) {
-          delete hypothesis.seed;
-          delete hypothesis.history;
-        }
-        const modelPath = join(folder, 'training-model.json');
-        await writeFile(modelPath, JSON.stringify(model));
-        serverArgs = ['--model', modelPath, '--official-training'];
+        const own = join(folder, 'team.txt');
+        const catalog = join(folder, 'opponents.json');
+        await writeFile(own, Teams.export(model.own));
+        await writeFile(catalog, JSON.stringify({ format: '[Gen 9 Champions] VGC 2026 Reg M-D',
+          opponentSets: model.hypotheses[0].opponent.map(set => ({ ...set, weight: 1, completeness: 'complete' })) }));
+        serverArgs = ['--official-training', '--team', own, '--opponents', catalog];
       }
       closeCoach = await start('server.ts', serverArgs, 'Local coach listening');
       browser = await chromium.launchPersistentContext(join(folder, 'profile'), { channel: 'chromium',
         chromiumSandbox: true, headless: true, timeout: 20_000,
         args: ['--disable-extensions-except=' + copied, '--load-extension=' + copied] });
-      await verifyHostedFixture(browser, JSON.parse(await readFile(join(root, 'fixtures', 'move-capture.json'), 'utf8')), training);
+      const move = JSON.parse(await readFile(join(root, 'fixtures', 'move-capture.json'), 'utf8'));
+      const preview = training && JSON.parse(await readFile(join(root, 'fixtures', 'preview-capture.json'), 'utf8'));
+      await verifyHostedFixture(browser, move, preview);
     } finally {
       await browser?.close();
       await closeCoach?.();

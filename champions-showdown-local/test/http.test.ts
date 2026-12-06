@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { requestAdvice, requestInspection } from '../extension/transport.mjs';
+import { requestAdvice, requestInspection, requestTrainingAdvice } from '../extension/transport.mjs';
 import { officialCapture, officialFormatId, origin } from '../extension/protocol.mjs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -49,6 +49,27 @@ test('loopback serves a sanitized capture and accepts a deliberate local recomme
   } finally {
     process.kill();
     await process.exited;
+  }
+}, 15_000);
+
+test('official training can start without a team and still inspect an own decision', async () => {
+  const server = Bun.spawn([Bun.argv[0]!, 'run', 'server.ts', '--official-training'], { stdout: 'pipe' });
+  try {
+    const reader = server.stdout.getReader();
+    try {
+      const ready = await Promise.race([reader.read(), Bun.sleep(5000).then(() => null)]);
+      expect(new TextDecoder().decode(ready?.value)).toContain('Local coach listening');
+    } finally {
+      reader.releaseLock();
+    }
+    const input = await Bun.file('fixtures/preview-capture.json').json();
+    const source = { room: 'battle-' + officialFormatId + '-123', tab: officialCapture, capture: officialCapture };
+    const hosted = { ...input, source, own: { ...input.own, source } };
+    expect(await requestInspection(hosted)).toMatchObject({ status: 'inspected', phase: 'teampreview' });
+    await expect(requestTrainingAdvice(hosted, true)).rejects.toThrow('Showdown Teambuilder');
+  } finally {
+    server.kill();
+    await server.exited;
   }
 }, 15_000);
 
