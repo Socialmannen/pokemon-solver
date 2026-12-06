@@ -39,7 +39,8 @@ async function send(path, data) {
 }
 
 async function main() {
-  if (process.argv.includes('--hosted-fixture')) {
+  const training = process.argv.includes('--hosted-training-fixture');
+  if (training || process.argv.includes('--hosted-fixture')) {
     const folder = await mkdtemp(join(process.env.CHAMPIONS_BROWSER_PROFILE_ROOT || tmpdir(), 'champions-hosted-'));
     let browser, closeCoach;
     try {
@@ -52,11 +53,23 @@ async function main() {
       manifest.host_permissions.push('https://play.pokemonshowdown.com/*');
       manifest.permissions.push('tabs');
       await writeFile(manifestFile, JSON.stringify(manifest));
-      closeCoach = await start('server.ts', ['--inspect-only'], 'Local coach listening');
+      let serverArgs = ['--inspect-only'];
+      if (training) {
+        const model = JSON.parse(await readFile(join(root, 'fixtures', 'move-model.json'), 'utf8'));
+        model.source = { room: 'battle-gen9championsvgc2026regmd-123', tab: 'official-client', capture: 'official-client' };
+        for (const hypothesis of model.hypotheses) {
+          delete hypothesis.seed;
+          delete hypothesis.history;
+        }
+        const modelPath = join(folder, 'training-model.json');
+        await writeFile(modelPath, JSON.stringify(model));
+        serverArgs = ['--model', modelPath, '--official-training'];
+      }
+      closeCoach = await start('server.ts', serverArgs, 'Local coach listening');
       browser = await chromium.launchPersistentContext(join(folder, 'profile'), { channel: 'chromium',
         chromiumSandbox: true, headless: true, timeout: 20_000,
         args: ['--disable-extensions-except=' + copied, '--load-extension=' + copied] });
-      await verifyHostedFixture(browser, JSON.parse(await readFile(join(root, 'fixtures', 'move-capture.json'), 'utf8')));
+      await verifyHostedFixture(browser, JSON.parse(await readFile(join(root, 'fixtures', 'move-capture.json'), 'utf8')), training);
     } finally {
       await browser?.close();
       await closeCoach?.();

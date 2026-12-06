@@ -1,5 +1,5 @@
 import { publicProtocol } from './protocol.mjs';
-import { activeCapture, activeStandardClient, requestAdvice, requestInspection } from './transport.mjs';
+import { activeCapture, activeStandardClient, requestAdvice, requestInspection, requestTrainingAdvice } from './transport.mjs';
 import { activeOfficialReplay } from './official-replay.mjs';
 
 const result = document.querySelector('#result');
@@ -76,8 +76,23 @@ document.querySelector('#from-official').addEventListener('click', () => show(as
   await verify();
   const phase = { teampreview: 'Lagval', move: 'Dragval', switch: 'Tvingat byte' }[report.phase];
   return { reason: phase + ' · tur ' + report.cutoff.turn + ' · ' + report.visibleEvents + ' offentliga händelser\n' +
-    'Läget har kontrollerats av den lokala motorn. Spelråd visas i lokala matcher.' };
+    report.room + ' · ' + report.side + '\nLäget har kontrollerats av den lokala motorn.' };
 }));
+document.querySelector('#official-training').addEventListener('submit', event => {
+  event.preventDefault();
+  const consent = document.querySelector('#training-consent');
+  const confirmed = consent.checked;
+  consent.checked = false;
+  show(async token => {
+    if (!confirmed) throw new Error('Bekräfta träning med införstådd motståndare.');
+    const { input, verify } = await activeStandardClient(chrome.tabs, chrome.scripting, true);
+    if (token !== generation) return {};
+    watch(token, verify);
+    const report = await requestTrainingAdvice(input, confirmed);
+    await verify();
+    return report;
+  });
+});
 document.querySelector('#from-replay').addEventListener('click', () => show(async token => {
   const { verify, read } = await activeOfficialReplay(chrome.tabs);
   if (token !== generation) return {};

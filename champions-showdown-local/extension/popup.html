@@ -13,6 +13,13 @@
   <button id="from-client">Analysera lokal Showdown-klient</button>
   <button id="from-official">Läs officiellt matchläge</button>
   <button id="from-replay">Granska officiell replay</button>
+  <details>
+    <summary>Experimentellt träningsläge</summary>
+    <form id="official-training" autocomplete="off">
+      <label><input id="training-consent" type="checkbox" required> Jag spelar orankad träning med en motståndare som är införstådd med coachen.</label>
+      <button>Visa träningsråd</button>
+    </form>
+  </details>
   <form id="from-file">
     <label for="capture-file">Sparad replayfil eller inspelning</label>
     <input id="capture-file" type="file" accept=".json,.log,.txt" required>

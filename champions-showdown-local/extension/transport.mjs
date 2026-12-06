@@ -29,13 +29,20 @@ export function requestInspection(input, fetcher = fetch) {
   return postObservation('/inspect', input, fetcher);
 }
 
-async function postObservation(path, input, fetcher) {
+export async function requestTrainingAdvice(input, confirmed, fetcher = fetch) {
+  if (confirmed !== true || input?.source?.capture !== officialCapture) {
+    throw new Error('Bekräfta träning med införstådd motståndare från en officiell matchflik.');
+  }
+  return postObservation('/training', input, fetcher, true);
+}
+
+async function postObservation(path, input, fetcher, trainingConfirmed) {
   const expected = { room: input?.source?.room, tab: input?.source?.tab, capture: input?.source?.capture,
     side: input?.side, turn: input?.cutoff?.turn, through: input?.cutoff?.through, requestId: input?.own?.requestId };
   const observation = wireObservation(input, expected);
   const response = await fetcher(origin + path, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'omit', redirect: 'error',
-    body: JSON.stringify({ expected, observation }),
+    body: JSON.stringify({ expected, observation, trainingConfirmed }),
   });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error ?? 'Lokal analys misslyckades');

@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 
-async function verifyHostedFixture(browser, snapshot) {
+async function verifyHostedFixture(browser, snapshot, training) {
   const id = 'gen9championsvgc2026regmd-123';
   const room = 'battle-' + id;
   const official = 'https://play.pokemonshowdown.com/' + room;
@@ -43,6 +43,49 @@ async function verifyHostedFixture(browser, snapshot) {
   await popup.waitForFunction(() => document.querySelector('#result').textContent.includes('inaktuell'));
   await popup.locator('#from-client').evaluate(button => button.click());
   await popup.waitForFunction(() => document.querySelector('#result').textContent.includes('lokalt körda'));
+  const unconfirmed = await fetch('http://127.0.0.1:48731/training', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+  });
+  assert.equal(unconfirmed.status, training ? 403 : 409);
+  if (training) {
+    const wrongRoom = structuredClone(input);
+    wrongRoom.expected.room = wrongRoom.observation.source.room = wrongRoom.observation.own.source.room =
+      'battle-gen9championsvgc2026regmd-456';
+    const unmatched = await fetch('http://127.0.0.1:48731/training', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...wrongRoom, trainingConfirmed: true }),
+    });
+    assert.equal(unmatched.status, 409);
+    assert.match((await unmatched.json()).error, /träningsmodellen/);
+    const advice = popup.waitForResponse(response => response.url() === 'http://127.0.0.1:48731/training');
+    await popup.locator('#official-training').evaluate(form => {
+      form.querySelector('input').checked = true;
+      form.requestSubmit();
+    });
+    const output = await (await advice).json();
+    assert.equal(output.status, 'complete', output.reason ?? output.error);
+    assert.equal(output.phase, 'move');
+    assert.equal(output.modelBasis, 'observed-opening');
+    const actions = output.recommendation.protocol.split(', ');
+    assert.equal(actions.length, 2);
+    assert.ok(actions.some(action => action.startsWith('move ')));
+    for (const [slot, action] of actions.entries()) {
+      const [, mode, index] = /^(move|switch) (\d+)(?: -?\d+)?(?: mega)?$/.exec(action) ?? [];
+      if (mode === 'move') assert.equal(input.observation.own.request.active[slot].moves[Number(index) - 1]?.disabled, false);
+      else {
+        assert.equal(mode, 'switch');
+        const reserve = input.observation.own.request.side.pokemon[Number(index) - 1];
+        assert.equal(reserve?.active, false);
+        assert.ok(!reserve.condition.startsWith('0'));
+      }
+    }
+    await popup.waitForFunction(() => document.querySelector('#result').textContent.startsWith('Rekommendation'));
+    assert.equal(await popup.locator('#training-consent').isChecked(), false);
+    await page.evaluate(() => { globalThis.PS.room.request.rqid++; });
+    await popup.waitForFunction(() => document.querySelector('#result').textContent.includes('inaktuell'));
+    console.log(JSON.stringify({ officialTrainingFixture: true, recommendation: output.recommendation.protocol,
+      consentReset: true, staleRecommendationCleared: true }));
+  }
 
   await page.goto(replay);
   await page.bringToFront();
@@ -53,7 +96,7 @@ async function verifyHostedFixture(browser, snapshot) {
   assert.doesNotMatch(text, /MY_ACCOUNT|MY_CHAT|Rekommendation/);
   await page.goto(official);
   await popup.waitForFunction(() => document.querySelector('#result').textContent.includes('inaktuell'));
-  console.log(JSON.stringify({ hostedFixture: true, inspectionReachedMotor: true, adviceBlocked: true,
+  console.log(JSON.stringify({ hostedFixture: true, inspectionReachedMotor: true, unconfirmedAdviceBlocked: true,
     staleDecisionCleared: true, replayLoaded: true, staleReplayCleared: true }));
 }
 

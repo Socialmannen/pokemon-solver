@@ -8,9 +8,19 @@ Tillägget visar rekommendationer från lokala Showdown-beslut och kan läsa off
 2. Öppna ditt aktuella Champions Reg M-D-dubbelrum på `https://play.pokemonshowdown.com` och välj **Läs officiellt matchläge** i popupen. Den läser den aktiva flikens egen begäran och offentliga logg på klicket. Den lokala motorn kontrollerar format, tur och begäran och svarar med den verifierade fasen.
 3. För efteranalys, öppna en offentlig Reg M-D-dubbelreplay på `https://replay.pokemonshowdown.com` och välj **Granska officiell replay**. Det läget fungerar även när motorn är avstängd. Popupen visar öppningspar, drag, mål, byten, utslagningar och synliga fälteffekter om loggen räcker. Replayläget hämtar bara sidans offentliga `.log` utan cookies. Ingen replay skickas till motorn eller sparas.
 
-Officiella liveflikar har skrivskyddad lägeskontroll. Showdowns klient ger en egen begäran men saknar en tillförlitlig markör för att rummet är en samtyckt, orankad direktutmaning. Smogon förbjuder direkt spelhjälp under turneringar. Matchråd i den lokalt körda klienten används fortfarande som tidigare. BSS Reg M-D är singlar och ingår inte. En offentlig replay saknar den egna beslutspunkt som krävs för lagliga dragförslag. [Showdowns regler](https://pokemonshowdown.com/rules), [Smogons turneringsregler](https://www.smogon.com/forums/threads/tournament-rules-and-general-guidelines.3642760/), [officiella klienten](https://github.com/smogon/pokemon-showdown-client/blob/master/play.pokemonshowdown.com/src/panel-battle.tsx), [replay-API](https://github.com/smogon/pokemon-showdown-client/blob/master/WEB-API.md#replays)
+Skrivskyddad lägeskontroll är standard för officiella liveflikar. BSS Reg M-D är singlar och ingår inte. En offentlig replay saknar den egna beslutspunkt som krävs för lagliga dragförslag. [Replay-API](https://github.com/smogon/pokemon-showdown-client/blob/master/WEB-API.md#replays)
 
 `node test/standard-client-browser.cjs --hosted-fixture` provar den officiella adressen med en fiktiv match och replay i en isolerad Chromium-profil. Testkopian av tillägget får tillfällig testbehörighet för att efterlikna popupens `activeTab`-åtkomst. Det levererade tillägget har ingen permanent åtkomst till de officiella sidorna.
+
+### Experimentellt träningsläge
+
+Använd läget för orankad VGC Reg M-D-träning med en införstådd motståndare. Popupen utgår från din bekräftelse. Smogon förbjuder direkt spelhjälp i sina turneringar. Verifieringen gäller en isolerad klientfixture. Ladder saknar verifiering. [Showdowns regler](https://pokemonshowdown.com/rules), [Smogons turneringsregler](https://www.smogon.com/forums/threads/tournament-rules-and-general-guidelines.3642760/)
+
+1. Ladda om tillägget. Välj **Läs officiellt matchläge** när du har ett öppet val och kopiera rum och spelarsida från statusen.
+2. Kopiera `fixtures/preview-model.json` till en egen `training-model.json`, exempelvis i `$env:TEMP`. Ange rummet i `source.room`, sidan i `side` och sätt både `source.tab` och `source.capture` till `official-client`. Byt ut exempeluppgifterna mot dina sex kompletta set i lagförhandsvisningens ordning och minst ett viktat, komplett sexmannalag som motståndarhypotes i synlig lagordning. Ange varje sets fyra drag, förmåga, föremål, nature, nivå och statspoäng i `evs`. Ta bort `seed` och `history` ur hypoteserna för att använda den observerade matchloggen.
+3. Om inspektionsservern redan körs, stoppa den och starta i `champions-showdown-local` med `bun run server.ts --model "$env:TEMP\training-model.json" --official-training`. Öppna **Experimentellt träningsläge** i popupen på matchfliken, markera bekräftelsen och välj **Visa träningsråd**. Bekräftelsen gäller ett klick. Coachen visar rådet och du gör valet i klienten.
+
+`node test/standard-client-browser.cjs --hosted-training-fixture` kör den fiktiva matchfliken mot den lokala motorn, visar ett verkligt råd och kontrollerar att det försvinner vid nästa begäran.
 
 ## Kör lokalt
 

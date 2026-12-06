@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readStandardClient } from '../extension/standard-client.mjs';
 import { activeOfficialReplay, reviewReplay } from '../extension/official-replay.mjs';
-import { activeStandardClient, requestAdvice, requestInspection } from '../extension/transport.mjs';
+import { activeStandardClient, requestAdvice, requestInspection, requestTrainingAdvice } from '../extension/transport.mjs';
 import { officialFormatId, officialPlayOrigin, officialTiers, publicCommands } from '../extension/protocol.mjs';
 
 const id = officialFormatId + '-123';
@@ -32,6 +32,15 @@ test('hosted client reads only the own decision and never enables advice from cl
   const scripting = { executeScript: async () => [{ documentId: 'fixture-doc', result: actual() }] };
   const observed = await activeStandardClient(tabs, scripting, true);
   expect(observed.input.own.request.side.id).toBe('p1');
+  await expect(requestTrainingAdvice(observed.input, false, async () => { throw new Error('Unexpected request'); }))
+    .rejects.toThrow('Bekräfta');
+  const training = await requestTrainingAdvice(observed.input, true, async (url, options) => {
+    expect(url).toBe('http://127.0.0.1:48731/training');
+    expect(JSON.parse(options.body).trainingConfirmed).toBe(true);
+    expect(options.credentials).toBe('omit');
+    return Response.json({ status: 'fixture-ok' });
+  });
+  expect(training.status).toBe('fixture-ok');
   for (const secret of ['PlayerSecret', 'ChatSecret', 'OpponentSecret', 'PrivateStats']) {
     expect(JSON.stringify(observed.input)).not.toContain(secret);
   }
