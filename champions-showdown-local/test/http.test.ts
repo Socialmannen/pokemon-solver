@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Teams } from '../../champions-coach/node_modules/pokemon-showdown/dist/sim/teams.js';
 import catalog from '../catalogs/reg-md-doubles.json';
-import { start, type Set } from '../coach';
+import { applyStep, start, type Set } from '../coach';
 import { fixturesModel, snapshot } from './fixtures';
 import { trainingCatalog } from '../training-profile';
 import { wireObservation } from '../extension/protocol.mjs';
@@ -119,6 +119,40 @@ test('the Reg M-D catalog yields legal preview and turn-one advice through --opp
     server.kill();
     await server.exited;
     await rm(folder, { recursive: true, force: true });
+  }
+}, 15_000);
+
+test('a later turn can offer a preliminary legal pair when an opponent model fails, but never with a mismatched own set', async () => {
+  const server = spawnCoach(['--official-training']);
+  try {
+    const { transport } = await boundCoach(server);
+    const model = { ...fixturesModel, source: {
+      room: 'battle-' + officialFormatId + '-992', tab: officialCapture, capture: officialCapture,
+    } };
+    const opponent = structuredClone(model.hypotheses[0]!.opponent);
+    opponent[0]!.moves[0] = 'Dazzling Gleam';
+    const battle = start(model.own, opponent, model.side, [12, 23, 34, 45]);
+    applyStep(battle, { p1: 'team 1234', p2: 'team 1234' });
+    applyStep(battle, { p1: 'move 2, move 4', p2: 'move 1, move 4' });
+    const { observation } = snapshot(battle, model, 2);
+    expect(observation.cutoff.turn).toBe(2);
+    expect(observation.lines.some(line => line.includes('|Dazzling Gleam|'))).toBe(true);
+    const packed = Teams.pack(battle.p1.team);
+    const advice = await requestTrainingAdvice(observation, true, transport, packed);
+    expect(advice).toMatchObject({ status: 'preliminary', phase: 'move' });
+    expect(battle.p1.choose(advice.recommendation.protocol)).toBe(true);
+    battle.p1.clearChoice();
+    const badOwn = structuredClone(observation);
+    badOwn.own.request.side.pokemon[0].stats.spe++;
+    expect((await requestTrainingAdvice(badOwn, true, transport, packed)).recommendation).toBeUndefined();
+    const missingSpecies = { ...observation, lines: observation.lines.map(line =>
+      line.replace(/^\|poke\|p2\|Tyranitar,/, '|poke|p2|Vaporeon,')) };
+    const missing = await requestTrainingAdvice(missingSpecies, true, transport, packed);
+    expect(missing).toMatchObject({ status: 'preliminary', fallbackReason: expect.stringContaining('Vaporeon') });
+    expect(battle.p1.choose(missing.recommendation.protocol)).toBe(true);
+  } finally {
+    server.kill();
+    await server.exited;
   }
 }, 15_000);
 

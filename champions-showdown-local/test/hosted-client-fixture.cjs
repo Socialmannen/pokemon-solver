@@ -117,9 +117,20 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
     assert.equal(await popup.locator('#training-consent').isChecked(), false);
     await page.evaluate(() => { globalThis.PS.room.request.rqid++; });
     await popup.waitForFunction(() => document.querySelector('#result').textContent.includes('inaktuell'));
+    await page.evaluate(() => {
+      const { battle } = globalThis.PS.room;
+      battle.stepQueue = battle.stepQueue.filter(line => !line.startsWith('|showteam|')).map(line =>
+        line.replace(/^\|poke\|p2\|Tyranitar,/, '|poke|p2|Vaporeon,'));
+      battle.currentStep = battle.stepQueue.length;
+    });
+    const preliminary = await advice();
+    assert.equal(preliminary.status, 'preliminary', preliminary.reason ?? preliminary.error);
+    await popup.waitForFunction(() => document.querySelector('#result').textContent.startsWith('Preliminärt råd'));
+    await page.evaluate(() => { globalThis.PS.room.request.rqid++; });
+    await popup.waitForFunction(() => document.querySelector('#result').textContent.includes('inaktuell'));
     console.log(JSON.stringify({ officialTrainingFixture: true, preview: first.recommendation.protocol,
       missingCatalogEntryBlocked: true, recommendation: output.recommendation.protocol,
-      consentReset: true, staleRecommendationCleared: true }));
+      consentReset: true, staleRecommendationCleared: true, stalePreliminaryCleared: true }));
   }
 
   await page.goto(replay);

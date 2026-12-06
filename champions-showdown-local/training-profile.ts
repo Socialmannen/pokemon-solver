@@ -8,6 +8,7 @@ import { format, readObservation, version } from './extension/protocol.mjs';
 type Observation = ReturnType<typeof readObservation>;
 type CatalogSet = Omit<Set, 'moves'> & { moves: string[]; weight: number; completeness?: string };
 type WeightedSet = Set & { weight: number };
+export class MissingOpponentHypotheses extends Error {}
 const id = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
 const validator = new TeamValidator(formatid);
 function complete(set: Omit<Set, 'moves'> & { moves: string[] }): set is Set {
@@ -85,7 +86,7 @@ export function trainingModel(own: Set[], catalog: ReturnType<typeof trainingCat
     throw new Error('Det öppna lagbladet matchar inte den offentliga lagförhandsvisningen.');
   }
   const missing = foePreview.filter(name => !sheet && !catalog.has(id(name)));
-  if (missing.length) throw new Error('Kompletta motståndarset saknas i den lokala katalogen för ' + missing.join(', ') + '. Lägg till en katalog med --opponents.');
+  if (missing.length) throw new MissingOpponentHypotheses('Kompletta motståndarset saknas i den lokala katalogen för ' + missing.join(', ') + '. Lägg till en katalog med --opponents.');
   let candidates: Array<{ opponent: Set[]; weight: number }> = [{ opponent: [], weight: 1 }];
   for (const name of foePreview) {
     const knownSets = catalog.get(id(name)) ?? [];
@@ -98,6 +99,6 @@ export function trainingModel(own: Set[], catalog: ReturnType<typeof trainingCat
   }
   const hypotheses = candidates.filter(candidate => !validator.validateTeam(structuredClone(candidate.opponent))?.length)
     .slice(0, 12).map((candidate, index) => ({ ...candidate, id: 'catalog-' + (index + 1) }));
-  if (!hypotheses.length) throw new Error('Katalogen saknar en komplett laglig motståndarhypotes för den synliga laguppställningen.');
+  if (!hypotheses.length) throw new MissingOpponentHypotheses('Katalogen saknar en komplett laglig motståndarhypotes för den synliga laguppställningen.');
   return { version, revision, provenance: 'model-hypotheses', source: state.source, side: state.side, own, hypotheses };
 }

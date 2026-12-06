@@ -1,7 +1,8 @@
 import { recommend, type Model, type ObservationCheckpoint } from './coach';
 import { openLocalRoom } from './local-room';
 import { officialCapture, officialFormatId, readObservation, wireObservation } from './extension/protocol.mjs';
-import { importTrainingTeam, readOpponentSheet, trainingCatalog, trainingModel } from './training-profile';
+import { importTrainingTeam, MissingOpponentHypotheses, readOpponentSheet, trainingCatalog, trainingModel } from './training-profile';
+import { preliminaryMoves } from './preliminary';
 
 const hostname = '127.0.0.1';
 const args = Bun.argv.slice(2);
@@ -99,16 +100,29 @@ const server = Bun.serve({ hostname, port, maxRequestBodySize: 2 * 1024 * 1024, 
           model.source.capture !== officialCapture || model.side !== state.side)) {
         return reply({ error: 'Ange rummet och spelarsidan från Läs officiellt matchläge i träningsmodellen. Sätt tab och capture till official-client.' }, 409);
       }
+      const selectedTeam = importedTeam ? importTrainingTeam(importedTeam) : own;
       if (!model && catalog) {
         const preview = state.events.filter(line => line.startsWith('|poke|')).join('\n') + '\n' + (state.opponentSheet ?? '');
         if (currentTrainingModel?.source.room !== state.source.room || currentTrainingModel.side !== state.side ||
             currentPreview !== preview || currentTeam !== importedTeam) {
-          currentTrainingModel = trainingModel(importedTeam ? importTrainingTeam(importedTeam) : own!, catalog, state);
+          try {
+            currentTrainingModel = trainingModel(selectedTeam!, catalog, state);
+          } catch (error) {
+            if (error instanceof MissingOpponentHypotheses && selectedTeam) {
+              const preliminary = preliminaryMoves(selectedTeam, state, error.message);
+              if (preliminary) return reply(preliminary);
+            }
+            throw error;
+          }
           currentPreview = preview;
           currentTeam = importedTeam;
         }
       }
       const result = recommend(model ?? currentTrainingModel!, body.observation, body.expected, checkpoint);
+      if (!model && selectedTeam && (result.status === 'unmatched' || result.status === 'incomplete')) {
+        const preliminary = preliminaryMoves(selectedTeam, state, result.reason);
+        if (preliminary) return reply(preliminary);
+      }
       const reason = result.status === 'unmatched' ? result.reason +
         '. Kontrollera din lagimport och täckningen för motståndarens lag.' : undefined;
       return reply({ ...result, ...(reason ? { reason } : {}),

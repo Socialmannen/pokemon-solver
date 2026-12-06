@@ -15,10 +15,12 @@ async function show(operation) {
     if (token !== generation) return;
     const recommendation = report.recommendation;
     result.textContent = recommendation ? [
-      'Rekommendation  ' + (recommendation.label ?? recommendation.protocol),
+      (report.status === 'preliminary' ? 'Preliminärt råd  ' : 'Rekommendation  ') + (recommendation.label ?? recommendation.protocol),
       recommendation.leads ? 'Leads  ' + recommendation.leads.join(' + ') : '',
       recommendation.reserves ? 'Reserver  ' + recommendation.reserves.join(' + ') : '',
-      'Tur ' + report.cutoff.turn + ' · ' + report.compatible + ' kompatibla hypoteser',
+      report.status === 'preliminary' ? 'Tur ' + report.cutoff.turn + ' · drag och mål från din aktuella begäran och den synliga planen.' :
+        'Tur ' + report.cutoff.turn + ' · ' + report.compatible + ' kompatibla hypoteser',
+      report.fallbackReason ? 'Simuleringen gav inget råd. ' + report.fallbackReason : '',
       report.hypothesisSource === 'bundled-assumptions' ? 'Motståndarens set bygger på antaganden från den medföljande katalogen.' : '',
       report.hypothesisSource === 'local-set-catalog' ? 'Motståndarens set bygger på den lokala katalogen. Lagkombinationerna är hypoteser.' : '',
       report.hypothesisSource === 'open-team-sheet' ? 'Motståndarens öppna lagblad används. Statspoängen är antaganden.' : '',

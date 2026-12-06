@@ -127,8 +127,10 @@ export function readObservation(input, expected) {
   const visible = publicProtocol(input.lines, through, source.capture === officialCapture);
   const events = visible.filter(line => !line.startsWith('|showteam|'));
   const opponent = expected.side === 'p1' ? 'p2' : 'p1';
-  const sheets = [...new Set(visible.filter(line => line.startsWith('|showteam|' + opponent + '|')))];
-  const opponentSheet = sheets.length === 1 ? sheets[0].slice(13) : null;
+  const sheetPrefix = '|showteam|' + opponent + '|';
+  const sheets = [...new Set(visible.filter(line => line.startsWith(sheetPrefix)))];
+  if (sheets.length > 1) throw new Error('Motstridiga öppna lagblad i matchloggen');
+  const opponentSheet = sheets[0]?.slice(sheetPrefix.length) ?? null;
   const turns = events.filter(line => line.startsWith('|turn|')).map(line => Number(line.slice(6)));
   if (turns.some((value, index) => value !== index + 1) || (turns.at(-1) ?? 0) !== turn ||
       !events.includes('|tier|' + format) || !events.includes('|gametype|doubles') ||
