@@ -10,9 +10,12 @@ import { applyStep, start, type Set } from '../coach';
 import { fixturesModel, snapshot } from './fixtures';
 import { trainingCatalog } from '../training-profile';
 import { wireObservation } from '../extension/protocol.mjs';
+import { resolveServerArgs } from '../server-settings';
 
-function spawnCoach(args: string[]) {
-  return Bun.spawn([Bun.argv[0]!, 'run', 'server.ts', ...args, '--port', '0'], { stdout: 'pipe' });
+function spawnCoach(args: string[], config = join(tmpdir(), 'champions-test-no-config-' + process.pid + '.json')) {
+  return Bun.spawn([Bun.argv[0]!, 'run', 'server.ts', ...args, '--port', '0'], {
+    stdout: 'pipe', env: { ...process.env, CHAMPIONS_COACH_CONFIG: config },
+  });
 }
 
 async function boundCoach(process: ReturnType<typeof spawnCoach>) {
@@ -68,8 +71,8 @@ test('loopback serves a sanitized capture and accepts a deliberate local recomme
   }
 }, 15_000);
 
-test('official training can start without a team and still inspect an own decision', async () => {
-  const server = spawnCoach(['--official-training']);
+test('the default server starts without a team and can inspect an own decision', async () => {
+  const server = spawnCoach([]);
   try {
     const { transport } = await boundCoach(server);
     const input = await Bun.file('fixtures/preview-capture.json').json();
@@ -177,6 +180,40 @@ test('imports a saved public replay and an optional own Showdown sideupdate pack
     await rm(folder, { recursive: true, force: true });
   }
 });
+
+test('a saved training setup survives restart and the inspection override leaves it intact', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'champions-config-test-'));
+  const config = join(folder, 'server.json');
+  const team = join(folder, 'team.txt');
+  try {
+    await Bun.write(team, Teams.export(fixturesModel.own));
+    const setup = Bun.spawn([Bun.argv[0]!, 'run', 'server.ts', '--save-config', '--official-training', '--team', team,
+      '--opponents', 'catalogs/reg-md-doubles.json'], { env: { ...process.env, CHAMPIONS_COACH_CONFIG: config } });
+    expect(await setup.exited).toBe(0);
+    const before = await Bun.file(config).text();
+    const override = await resolveServerArgs(['--opponents', 'other.json'], config);
+    expect(override?.slice(-2)).toEqual(['--opponents', 'other.json']);
+    expect(override?.filter(flag => flag === '--opponents')).toHaveLength(1);
+    const input = await Bun.file('fixtures/preview-capture.json').json();
+    const source = { room: 'battle-' + officialFormatId + '-123', tab: officialCapture, capture: officialCapture };
+    const hosted = { ...input, source, own: { ...input.own, source } };
+    for (const args of [[], ['--inspect-only'], []]) {
+      const server = spawnCoach(args, config);
+      try {
+        const { transport } = await boundCoach(server);
+        expect(await requestInspection(hosted, transport)).toMatchObject({ status: 'inspected' });
+        if (args.length) await expect(requestTrainingAdvice(hosted, true, transport)).rejects.toThrow('--official-training');
+        else await expect(requestTrainingAdvice(hosted, true, transport)).rejects.toThrow('Kompletta motståndarset saknas');
+      } finally {
+        server.kill();
+        await server.exited;
+      }
+    }
+    expect(await Bun.file(config).text()).toBe(before);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+}, 15_000);
 
 test('a saved Teambuilder team and public sheet can supply preview advice without a team file or matching catalog', async () => {
   const server = spawnCoach(['--official-training']);

@@ -6,7 +6,8 @@ import { searchOneTurn } from '../champions-coach/src/simulator';
 import { enumerateChoices, enumerateReplacements } from '../champions-coach/src/choices';
 import { TeamValidator } from '../champions-coach/node_modules/pokemon-showdown/dist/sim/team-validator.js';
 import { format, ownRequest, publicProtocol, readObservation, version } from './extension/protocol.mjs';
-import { continueFromObservation, openingPrefix } from './observed-turns';
+import { continueFromObservation, openingPrefix, type ReconstructionDiagnostics } from './observed-turns';
+import { wastesFakeOutOnGhost } from './move-targets';
 
 export const formatid = 'gen9championsvgc2026regmd';
 export const revision = '7aa073fb2e466ad984fa24619312f87e42543a46';
@@ -186,18 +187,23 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
   }
   const observedOpening = opening?.length === observation.events.length;
   let reconstructionIncomplete = false;
+  const diagnostics: ReconstructionDiagnostics = { prefix: 0, unsupported: 0, choices: 0, outcomes: 0 };
+  let ownRequestMismatches = 0;
+  let openingCandidates = 0;
   const observedOwn = observedGenders(model.own, model.side, observation.events);
   const matches = (battle: Battle) => !battle.ended && battle.turn === cutoff.turn && battle[model.side].requestState === phase &&
     equal(publicProtocol(publicLog(battle)), observation.events) &&
     (!request || equal(ownRequest(battle[model.side].activeRequest, model.side), request));
   const extend = (battle: Battle, hypothesis: Hypothesis, key: string): Candidate[] => {
     if (reconstructionIncomplete) return [];
-    const states = continueFromObservation(battle, observation.events, started + 5_000);
+    const states = continueFromObservation(battle, observation.events, started + 5_000, diagnostics);
     if (!states) {
       reconstructionIncomplete = true;
       return [];
     }
     const matching = states.filter(matches);
+    ownRequestMismatches += states.filter(state => state.turn === cutoff.turn && state[model.side].requestState === phase &&
+      request && !equal(ownRequest(state[model.side].activeRequest, model.side), request)).length;
     return matching.map((state, index) => ({ battle: state, hypothesis: { ...hypothesis,
       id: key + '/' + index, weight: hypothesis.weight / matching.length } }));
   };
@@ -209,6 +215,7 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
     const observedHypothesis = { ...hypothesis, opponent: observedGenders(hypothesis.opponent, other(model.side), observation.events) };
     if (opening) {
       const openings = openingBattles(model.side, observedOwn, observedHypothesis.opponent, observation, opening);
+      openingCandidates += openings.length;
       return openings.flatMap(({ battle, reserves }) => extend(battle,
         { ...observedHypothesis, weight: hypothesis.weight / openings.length }, JSON.stringify([hypothesis.id, ...reserves])));
     }
@@ -228,7 +235,16 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
   if (reconstructionIncomplete || (observedModel && compatible.length > 96)) {
     return { status: 'incomplete', reason: 'Matchförloppet överskred budgeten för att verifiera alla scenarier', cutoff };
   }
-  if (!compatible.length) return { status: 'unmatched', reason: 'Ingen lokal hypotes matchar den offentliga loggen och din request', cutoff };
+  if (!compatible.length) {
+    const reason = !observedModel ? 'Ingen lokal hypotes matchar den offentliga loggen och din request' :
+      ownRequestMismatches ? 'Simuleringen matchade den offentliga loggen men inte din exakta begäran' :
+      !openingCandidates && !useCheckpoint ? 'Inget startläge stämde med laguppställningen och den synliga öppningen' :
+      diagnostics.outcomes ? 'Inget provat simuleringsutfall matchade det offentliga matchförloppet' :
+      diagnostics.choices ? 'De observerade dragen kunde inte återskapas med hypotesernas drag och mål' :
+      diagnostics.unsupported ? 'Den offentliga loggen innehåller ett förlopp som rekonstruktionen ännu inte stöder' :
+      'Den offentliga loggen stämde inte med något av de simulerade startlägena';
+    return { status: 'unmatched', reason, cutoff };
+  }
   if (observedModel && checkpoint && cutoff.requestId !== null && (!cached || cached.requestId < cutoff.requestId)) {
     checkpoint.latest = { model, events: observation.events, requestId: cutoff.requestId, candidates: compatible.map(({ battle, hypothesis }) =>
       ({ hypothesis, battle: Battle.fromJSON(structuredClone(battle.toJSON())) })) };
@@ -242,12 +258,16 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
   const maxPairs = observedModel ? Math.max(2, Math.min(6, Math.floor(Math.sqrt(200 / compatible.length)))) : 12;
   const ownLegal = observedModel && phase === 'move' ? compatible.map(({ battle }) =>
     new Set(enumerateChoices(battle, model.side, true).map(choice => choice.protocol))) : [];
-  const shortlist = (battle: Battle, side: Side) => enumerateChoices(battle, side, true, !observedModel || side !== model.side)
+  const shortlist = (battle: Battle, side: Side) => {
+    const legal = enumerateChoices(battle, side, true, !observedModel || side !== model.side)
     .filter(choice => side !== model.side || !observedModel ||
       (choice.protocol.split(', ').every(action => action.startsWith('move ') || action === 'pass') &&
         ownLegal.every(legal => legal.has(choice.protocol))))
-    .sort((a, b) => (a.policyPenalty ?? 0) - (b.policyPenalty ?? 0) || b.weight - a.weight || a.protocol.localeCompare(b.protocol))
-    .slice(0, maxPairs);
+    .sort((a, b) => (a.policyPenalty ?? 0) - (b.policyPenalty ?? 0) || b.weight - a.weight || a.protocol.localeCompare(b.protocol));
+    if (side !== model.side) return legal.slice(0, maxPairs);
+    const useful = legal.filter(choice => !compatible.every(candidate => wastesFakeOutOnGhost(candidate.battle, side, choice.protocol)));
+    return (useful.length ? useful : legal).slice(0, maxPairs);
+  };
   const scenarios = compatible.map(({ hypothesis, battle }) => ({ setId: hypothesis.id, battle: battle.toJSON(),
     opponentChoices: phase === 'move' ? shortlist(battle, other(model.side)) : undefined }));
   const ownChoices = phase === 'move' ? shortlist(compatible[0]!.battle, model.side) : undefined;

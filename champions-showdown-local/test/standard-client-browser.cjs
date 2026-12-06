@@ -16,7 +16,9 @@ const origin = 'http://127.0.0.1:48733';
 const room = 'battle-local-regmd-1';
 
 async function start(kind, args, readyText) {
-  const server = spawn('bun', ['run', kind, ...args], { cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'] });
+  const server = spawn('bun', ['run', kind, ...args], { cwd: root, windowsHide: true,
+    env: { ...process.env, CHAMPIONS_COACH_CONFIG: join(tmpdir(), 'champions-browser-no-config-' + process.pid + '.json') },
+    stdio: ['ignore', 'pipe', 'inherit'] });
   const exited = once(server, 'exit');
   let timer;
   try {

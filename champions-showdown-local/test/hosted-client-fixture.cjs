@@ -104,7 +104,7 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
     assert.equal(actions.length, 2);
     assert.ok(actions.some(action => action.startsWith('move ')));
     for (const [slot, action] of actions.entries()) {
-      const [, mode, index] = /^(move|switch) (\d+)(?: -?\d+)?(?: mega)?$/.exec(action) ?? [];
+      const [, mode, index, target] = /^(move|switch) (\d+)(?: (-?\d+))?(?: mega)?$/.exec(action) ?? [];
       if (mode === 'move') assert.equal(input.observation.own.request.active[slot].moves[Number(index) - 1]?.disabled, false);
       else {
         assert.equal(mode, 'switch');
@@ -112,8 +112,13 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
         assert.equal(reserve?.active, false);
         assert.ok(!reserve.condition.startsWith('0'));
       }
+      if (target) {
+        const label = (Number(target) > 0 ? 'motståndarplats ' : 'egen plats ') + Math.abs(Number(target));
+        assert.ok(output.recommendation.label.includes(label));
+      }
     }
     await popup.waitForFunction(() => document.querySelector('#result').textContent.startsWith('Rekommendation'));
+    assert.ok((await popup.locator('#result').textContent()).includes(output.recommendation.label));
     assert.equal(await popup.locator('#training-consent').isChecked(), false);
     await page.evaluate(() => { globalThis.PS.room.request.rqid++; });
     await popup.waitForFunction(() => document.querySelector('#result').textContent.includes('inaktuell'));

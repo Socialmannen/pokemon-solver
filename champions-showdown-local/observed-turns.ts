@@ -34,7 +34,10 @@ function turnEvidence(lines: string[]) {
     if (!key || !data || moves.has(key) || interrupted.has(key) || tags.some(tag => tag.startsWith('[from]'))) return null;
     moves.set(key, { name: data, target: slot(target) });
   }
-  return { moves, entrants, interrupted, samples: lines.some(line => line.startsWith('|-damage|')) ? 16 : 4 };
+  const damage = lines.filter(line => line.startsWith('|-damage|'));
+  return { moves, entrants, interrupted, samples: damage.length ? 16 : 4,
+    sweepSingleHit: damage.length === 1 && !damage[0]!.includes('|[from] ') &&
+      !lines.some(line => line.startsWith('|-hitcount|')) };
 }
 
 function targetSlot(side: Side, location: number) {
@@ -72,9 +75,14 @@ function historicalChoices(battle: Battle, side: Side, evidence: NonNullable<Ret
     }));
 }
 
-export function continueFromObservation(battle: Battle, events: string[], deadline: number) {
+export type ReconstructionDiagnostics = { prefix: number; unsupported: number; choices: number; outcomes: number };
+
+export function continueFromObservation(battle: Battle, events: string[], deadline: number, diagnostics?: ReconstructionDiagnostics) {
   const initial = visible(battle);
-  if (!matchesPrefix(events, initial)) return [];
+  if (!matchesPrefix(events, initial)) {
+    if (diagnostics) diagnostics.prefix++;
+    return [];
+  }
   const pending = new Map([[initial.length, new Map([['initial', battle]])]]);
   while (pending.size) {
     const offset = Math.min(...pending.keys());
@@ -83,19 +91,46 @@ export function continueFromObservation(battle: Battle, events: string[], deadli
     pending.delete(offset);
     const nextTurn = events.findIndex((line, i) => i >= offset && line.startsWith('|turn|'));
     const evidence = turnEvidence(events.slice(offset, nextTurn < 0 ? undefined : nextTurn + 1));
-    if (!evidence) continue;
+    if (!evidence) {
+      if (diagnostics) diagnostics.unsupported++;
+      continue;
+    }
     for (const state of states.values()) {
       const p1 = historicalChoices(state, 'p1', evidence);
       const p2 = historicalChoices(state, 'p2', evidence);
+      if (!p1.length || !p2.length) {
+        if (diagnostics) diagnostics.choices++;
+        continue;
+      }
       const from = state.toJSON();
-      for (const a of p1) for (const b of p2) for (let sample = 0; sample < evidence.samples; sample++) {
+      const attempts = evidence.samples + (evidence.sweepSingleHit ? 16 : 0);
+      for (const a of p1) for (const b of p2) for (let sample = 0; sample < attempts; sample++) {
         if (performance.now() >= deadline) return null;
         const copy = Battle.fromJSON(structuredClone(from));
         // Sample outcomes locally. The match RNG seed is unavailable to the coach.
-        copy.prng = new PRNG([317 + sample * 2191, 1419 + sample * 131, 97 + sample * 2731, 4051 + sample * 1013]);
-        if ((!a && !b) || (a && !copy.choose('p1', a)) || (b && !copy.choose('p2', b))) continue;
+        const seed = sample < evidence.samples ? sample : 0;
+        copy.prng = new PRNG([317 + seed * 2191, 1419 + seed * 131, 97 + seed * 2731, 4051 + seed * 1013]);
+        // Cover each legal damage roll once for a single observed direct hit.
+        // Crit, accuracy, effects, ordering and the resulting log still come from Showdown.
+        const original = copy.randomizer;
+        const sweeping = sample >= evidence.samples;
+        if (sweeping) {
+          let first = true;
+          copy.randomizer = function (base: number) {
+            if (!first) return original.call(this, base);
+            first = false;
+            this.random(16);
+            return this.trunc(this.trunc(base * (100 - (sample - evidence.samples))) / 100);
+          };
+        }
+        const accepted = (a || b) && (!a || copy.choose('p1', a)) && (!b || copy.choose('p2', b));
+        if (sweeping) delete copy.randomizer;
+        if (!accepted) continue;
         const projected = visible(copy);
-        if (projected.length <= offset || !matchesPrefix(events, projected)) continue;
+        if (projected.length <= offset || !matchesPrefix(events, projected)) {
+          if (diagnostics) diagnostics.outcomes++;
+          continue;
+        }
         const { prng: _rng, log: _log, inputLog: _inputs, ...stateData } = copy.toJSON();
         const key = JSON.stringify(stateData);
         const branch = pending.get(projected.length) ?? new Map<string, Battle>();

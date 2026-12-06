@@ -49,7 +49,7 @@ async function postObservation(path, input, fetcher, trainingConfirmed, savedTea
   } catch (cause) {
     const commands = {
       '/inspect': 'bun run server.ts --inspect-only',
-      '/training': 'bun run server.ts --official-training',
+      '/training': 'bun run server.ts',
       '/recommend': 'bun run server.ts --model "sökväg till modellfilen"',
     };
     throw new Error(`Ingen kontakt med den lokala motorn på ${origin}. Kontrollera att den körs i champions-showdown-local med ${commands[path]}.`, { cause });

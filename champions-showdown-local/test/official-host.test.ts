@@ -87,7 +87,7 @@ test('loopback transport failures give mode-specific guidance and preserve serve
   const input = { ...snapshot, source, own: { ...snapshot.own, source } };
   const offline = async () => { throw new TypeError('Failed to fetch'); };
   await expect(requestTrainingAdvice(input, true, offline))
-    .rejects.toThrow(/127\.0\.0\.1:48731.*--official-training/);
+    .rejects.toThrow(/127\.0\.0\.1:48731.*bun run server\.ts/);
   await expect(requestInspection(input, offline)).rejects.toThrow('--inspect-only');
   const refusal = async () => Response.json({ error: 'Modellen gäller ett annat rum' }, { status: 409 });
   await expect(requestTrainingAdvice(input, true, refusal)).rejects.toThrow('Modellen gäller ett annat rum');

@@ -17,14 +17,23 @@ Skrivskyddad lägeskontroll är standard för officiella liveflikar. BSS Reg M-D
 Använd läget för orankad VGC Reg M-D-träning med en införstådd motståndare. Popupen utgår från din bekräftelse. Smogon förbjuder direkt spelhjälp i sina turneringar. Verifieringen gäller en isolerad klientfixture. Ladder saknar verifiering. [Showdowns regler](https://pokemonshowdown.com/rules), [Smogons turneringsregler](https://www.smogon.com/forums/threads/tournament-rules-and-general-guidelines.3642760/)
 
 1. Öppna Showdown Teambuilder och välj **Spara Teambuilder-lag** i popupen. Tillägget sparar sexmannalagen för Reg M-D-dubblar i webbläsarens lokala tilläggslagring. Importera igen efter ändringar i Teambuilder.
-2. Starta från `champions-showdown-local` med `bun run server.ts --official-training`. Popupen matchar lagets sex arter och ordning, och ber om val om flera sparade lag matchar. Bara det valda lagets set skickas till den lokala motorn vid analys. En lokal textfil via `--team` kan också användas.
+2. Starta från `champions-showdown-local` med `bun run server.ts`. Popupen matchar lagets sex arter och ordning, och ber om val om flera sparade lag matchar. Bara det valda lagets set skickas till den lokala motorn vid analys. En lokal textfil via `--team` kan också användas.
 3. Ladda om tillägget. Öppna **Experimentellt träningsläge** på matchfliken, markera bekräftelsen och välj **Visa träningsråd** innan du påbörjar ditt val. Bekräftelsen gäller ett klick.
 
 Motståndarhypoteserna använder kompletta set för den synliga laguppställningen. Den medföljande katalogen har begränsad arttäckning och dess set är modellantaganden. Lägg till `--opponents sökväg.json` för att använda en lokal Reg M-D-katalog från `champions-coach`s `import:sets`. Katalogens set kombineras till lagliga lag och modellen kontrollerar dem mot observerat spel. Katalogvikter för enskilda set ger inga observerade lagfrekvenser. En explicit rumsbunden `--model` fungerar för förberedda prov.
 
 Öppna lagblad anger motståndarens synliga art, föremål, förmåga, drag och eventuell nature. Coachen jämför de delade uppgifterna med katalogen. Om ett motsvarande set saknas används lagbladet tillsammans med antagna statspoäng från en katalogpost för arten eller en nollfördelning. Den offentliga loggen och den egna begäran verifieras som vanligt.
 
+När en tur har en observerad direkt träff provar rekonstruktionen också samtliga 16 tillåtna skaderullningar för den träffen. Showdowns offentliga HP-rad och din privata begäran måste båda stämma. Meddelandet vid avvikelse skiljer på bland annat startläge, möjliga drag, provade simuleringsutfall och egen begäran.
+
 Om simuleringen saknar en kompatibel hypotes kan träningsläget visa **Preliminärt råd** för ett öppet dragval. Det kräver en egen lagimport som stämmer med begäran och identifierbara aktiva Pokémon. Rådet begränsas till ordinarie attacker med kontrollerbara mål och uppskattar grundstyrka, träffsäkerhet, STAB och typmatchning. Det simulerar varken turordning eller dolda egenskaper. När kraven saknas, eller valet gäller lagpreview eller tvingat byte, krävs den vanliga matchande modellen.
+
+Du kan spara en egen katalog eller lagfil för framtida starter. Inställningarna lagras utanför projektet i `%LOCALAPPDATA%\ChampionsCoach\server.json` på Windows. Kommandot med `--save-config` sparar inställningarna och avslutas. En vanlig start med flaggor skriver inte till filen. `--inspect-only` åsidosätter sparat träningsläge under den körningen.
+
+```powershell
+bun run server.ts --save-config --opponents ".\catalogs\reg-md-doubles.json"
+bun run server.ts
+```
 
 `catalogs/reg-md-doubles.json` ingår i standardkatalogen och innehåller kompletta exempelset för Froslass, Heatran, Rillaboom, båda Basculegion-formerna, Staraptor och Kingambit. Seten har lika modellvikt och gäller Champions VGC Reg M-D-dubblar. Heatran har noll statspoäng som antagande eftersom fördelningen saknas. Basculegion-F har en egen specialattackerande hypotes. Om du vill använda just den filen som enda katalog, kör följande från `champions-showdown-local`.
 

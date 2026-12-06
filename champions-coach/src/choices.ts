@@ -37,7 +37,7 @@ export function enumerateChoices(battle: Battle, player: Player, allowMega = fal
       ].filter(({ target, loc }) => target && !target.fainted && battle.validTargetLoc(loc, pokemon, move.target));
       if (!targets.length) return [];
       return targets.map(({ target, loc }) => ({
-        id: move.move + ' → ' + target.name + ' (' + loc + ')',
+        id: move.move + ' → ' + target.name + ' (' + (loc > 0 ? 'motståndarplats ' : 'egen plats ') + Math.abs(loc) + ')',
         protocol: protocol + ' ' + loc,
         policyPenalty: policyPenalty + 2 * Number(loc < 0 && moveType !== 'Status'),
         weight: (loc > 0 && moveType !== 'Status' ? 4 : 1) / targets.length,

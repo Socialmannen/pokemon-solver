@@ -3,18 +3,14 @@ import { openLocalRoom } from './local-room';
 import { officialCapture, officialFormatId, readObservation, wireObservation } from './extension/protocol.mjs';
 import { importTrainingTeam, MissingOpponentHypotheses, readOpponentSheet, trainingCatalog, trainingModel } from './training-profile';
 import { preliminaryMoves } from './preliminary';
+import { flagValue, resolveServerArgs } from './server-settings';
 
 const hostname = '127.0.0.1';
-const args = Bun.argv.slice(2);
+const args = await resolveServerArgs(Bun.argv.slice(2));
+if (!args) process.exit(0);
 const inspectOnly = args.includes('--inspect-only');
 const officialTraining = args.includes('--official-training');
-function value(flag: string) {
-  const index = args.indexOf(flag);
-  if (index < 0) return undefined;
-  const next = args[index + 1];
-  if (!next || next.startsWith('--')) throw new Error('Ange en sökväg efter ' + flag);
-  return next;
-}
+const value = (flag: string) => flagValue(args, flag);
 const modelPath = value('--model');
 const teamPath = value('--team');
 const catalogPath = value('--opponents');

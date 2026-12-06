@@ -66,7 +66,7 @@ export function preliminaryMoves(own: Set[], state: Observation, reason: string)
       }
       if (!['normal', 'adjacentFoe'].includes(move.target)) return [];
       return targets.map(target => ({ protocol: command + ' ' + target.index,
-        label: data.name + ' → ' + target.species.name, score: score(target) }));
+        label: data.name + ' → ' + target.species.name + ' (motståndarplats ' + target.index + ')', score: score(target) }));
     });
     return choices.filter(choice => choice.score > 0).sort((a, b) => b.score - a.score)[0];
   });
