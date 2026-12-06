@@ -63,13 +63,13 @@ test("recovers a short move with independent evidence from the same clip", () =>
 });
 
 test("sends out a nickname only with independent reads of a switch cue", () => {
-  const a = {observations:[event("a",8,"Protect")],diagnostics:[sample(5.1,"Go! Livewire!")]};
-  const b = {observations:[],diagnostics:[sample(5.2,"Gol Livewire!")]};
+  const a = {observations:[event("a",8,"Protect")],diagnostics:[sample(5.1,"Go! Moonfold!")]};
+  const b = {observations:[],diagnostics:[sample(5.2,"Gol Moonfold!")]};
   const evidence = {observations:[],diagnostics:[
-    {...sample(5, "Go! Livewire!"), switchEvidence:true, switchSourceLabel:"phone.mp4"}
+    {...sample(5, "Go! Moonfold!"), switchEvidence:true, switchSourceLabel:"phone.mp4"}
   ]};
   const found = reconcileBattleTracks(a,b,[],evidence);
-  assert.deepEqual(found[0].event.subjects, ["Livewire"]);
+  assert.deepEqual(found[0].event.subjects, ["Moonfold"]);
   assert.equal(found[0].mediaTimeSeconds, 5.2);
   evidence.diagnostics[0].mediaTimeSeconds = 5.1;
   assert.deepEqual(reconcileBattleTracks(a,b,[],evidence).map(row=>row.id),["a"]);
@@ -77,13 +77,13 @@ test("sends out a nickname only with independent reads of a switch cue", () => {
 
 test("withdrawal correction cannot learn the nickname from future frames", () => {
   const a = {observations:[event("a",3,"Protect")],diagnostics:[
-    sample(3,"Valcon used Protect!"),sample(4,"Valcon lost some HP!"),sample(6,"ralcon, come back!")
+    sample(3,"Marven used Protect!"),sample(4,"Marven lost some HP!"),sample(6,"narven, come back!")
   ]};
   const b = {observations:[],diagnostics:[
-    sample(3.1,"Valcon used Protect!"),sample(4.1,"Valcon lost some HP!"),sample(6.1,"tacon, come back!")
+    sample(3.1,"Marven used Protect!"),sample(4.1,"Marven lost some HP!"),sample(6.1,"taven, come back!")
   ]};
   const evidence = {observations:[],diagnostics:[
-    {...sample(6.2,"Valcon. cone back!"),switchEvidence:true,switchSourceLabel:"phone.mp4"}
+    {...sample(6.2,"Marven. cone back!"),switchEvidence:true,switchSourceLabel:"phone.mp4"}
   ]};
   const result = reconcileBattleTracks(a,b,[],evidence);
   assert.deepEqual(result.map(row=>[row.mediaTimeSeconds,row.event.action]),[[3,undefined],[6.2,"withdraw"]]);

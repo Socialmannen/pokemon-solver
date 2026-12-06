@@ -9,10 +9,10 @@ test("recognizes move announcements and sends/withdrawals with displayed subject
   assert.equal(move.actor, "Farigiraf");
   assert.equal(move.move, "Trick Room");
   assert.equal(move.side, "opponent");
-  assert.deepEqual(parseBattleMessage("Go! Froslass and Prime Rib!").subjects, ["Froslass", "Prime Rib"]);
+  assert.deepEqual(parseBattleMessage("Go! Froslass and Amber Kite!").subjects, ["Froslass", "Amber Kite"]);
   assert.deepEqual(parseBattleMessage("Trainer sent out Toxicroak!").subjects, ["Toxicroak"]);
   assert.equal(parseBattleMessage("Trainer withdrew Toxicroak!").action, "withdraw");
-  assert.equal(parseBattleMessage("valcon, come back!").action, "withdraw");
+  assert.equal(parseBattleMessage("marven, come back!").action, "withdraw");
 });
 
 test("recognizes item events only from an explicit item message", () => {
@@ -21,9 +21,9 @@ test("recognizes item events only from an explicit item message", () => {
   assert.equal(herb.actor, "Toxicroak");
   assert.equal(herb.item, "White Herb");
   assert.equal(herb.action, "activated");
-  assert.equal(parseBattleMessage("Prime Rib’s Shuca Berry lessened the damage it took!").item, "Shuca Berry");
+  assert.equal(parseBattleMessage("Amber Kite’s Shuca Berry lessened the damage it took!").item, "Shuca Berry");
   assert.equal(parseBattleMessage("Toxicroak is holding a Life Orb!").action, "revealed");
-  for (const noise of ["Earth Power", "Leftovers", "valcon lost some of its HP!", "It failed!", "Toxicroak held its ground!", "Go!"]) {
+  for (const noise of ["Earth Power", "Leftovers", "marven lost some of its HP!", "It failed!", "Toxicroak held its ground!", "Go!"]) {
     assert.equal(parseBattleMessage(noise), undefined);
   }
 });

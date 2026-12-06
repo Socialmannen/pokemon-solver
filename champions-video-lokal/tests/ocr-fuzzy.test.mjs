@@ -34,7 +34,7 @@ test("records a correction only after distinct frames support the same label", (
 
 test("interprets an item as an item only with explicit item context", () => {
   const r = reader();
-  const item = "Prime Rib’s Shuca Betry lessened the damage it took!";
+  const item = "Amber Kite’s Shuca Betry lessened the damage it took!";
   for (const t of [1,1.1,1.2]) assert.deepEqual(r.update(["Farigiraf used Shuca Betry!", "Shuca Betry"],t).events, []);
   assert.deepEqual(r.update([item],2).events, []);
   assert.deepEqual(r.update([item],2.1).events, []);
