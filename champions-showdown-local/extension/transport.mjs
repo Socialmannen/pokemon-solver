@@ -1,5 +1,6 @@
 import { readStandardClient } from './standard-client.mjs';
-import { captureAddress, origin, publicCommands, version, wireObservation } from './protocol.mjs';
+import { captureAddress, officialCapture, officialFormatId, officialPlayOrigin, officialTiers, origin,
+  publicCommands, version, wireObservation } from './protocol.mjs';
 
 export async function activeCapture(tabs, kind = 'saved') {
   const [before] = await tabs.query({ active: true, currentWindow: true });
@@ -20,10 +21,19 @@ export async function activeCapture(tabs, kind = 'saved') {
 }
 
 export async function requestAdvice(input, fetcher = fetch) {
+  if (input?.source?.capture === officialCapture) throw new Error('Officiella matcher har skrivskyddad lägeskontroll');
+  return postObservation('/recommend', input, fetcher);
+}
+
+export function requestInspection(input, fetcher = fetch) {
+  return postObservation('/inspect', input, fetcher);
+}
+
+async function postObservation(path, input, fetcher) {
   const expected = { room: input?.source?.room, tab: input?.source?.tab, capture: input?.source?.capture,
     side: input?.side, turn: input?.cutoff?.turn, through: input?.cutoff?.through, requestId: input?.own?.requestId };
   const observation = wireObservation(input, expected);
-  const response = await fetcher(origin + '/recommend', {
+  const response = await fetcher(origin + path, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'omit', redirect: 'error',
     body: JSON.stringify({ expected, observation }),
   });
@@ -32,24 +42,29 @@ export async function requestAdvice(input, fetcher = fetch) {
   return result;
 }
 
-export async function activeStandardClient(tabs, scripting) {
+export async function activeStandardClient(tabs, scripting, hosted = false) {
   const [tab] = await tabs.query({ active: true, currentWindow: true });
   const eligible = url => {
     if (!url) return false;
     const address = new URL(url);
+    if (hosted) return address.origin === officialPlayOrigin && !address.username && !address.password;
     return address.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(address.hostname);
   };
+  if (hosted && (!tab?.id || !eligible(tab.url))) throw new Error('Välj en flik på play.pokemonshowdown.com');
   if (!tab?.id || !eligible(tab.url)) throw new Error('Välj ett matchrum i den lokalt körda Showdown-klienten');
   async function read() {
     const [current] = await tabs.query({ active: true, currentWindow: true });
     if (current?.id !== tab.id || !eligible(current.url) || current.url !== tab.url) {
       throw new Error('Showdown-fliken ändrades under analysen');
     }
+    const official = hosted ? { origin: officialPlayOrigin, formatId: officialFormatId, tiers: officialTiers } : null;
     const [frame] = await scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN',
-      func: readStandardClient, args: [publicCommands] });
+      func: readStandardClient, args: [publicCommands, official] });
     const view = frame?.result;
-    if (!view || !frame.documentId) throw new Error('Inget öppet eget Showdown-val');
-    const source = { room: view.room, tab: 'standard-client', capture: 'standard-client' };
+    if (!view || !frame.documentId) throw new Error(hosted
+      ? 'Inget öppet eget val i Champions Reg M-D-dubblar' : 'Inget öppet eget Showdown-val');
+    const channel = hosted ? officialCapture : 'standard-client';
+    const source = { room: view.room, tab: channel, capture: channel };
     const cutoff = { turn: view.turn, through: view.lines.length, requestId: view.request.rqid };
     const input = wireObservation({ version, source, cutoff, side: view.side, lines: view.lines,
       own: { source, side: view.side, ...cutoff, request: view.request } }, { ...source, side: view.side, ...cutoff });

@@ -1,6 +1,10 @@
 export const version = 'champions-showdown/1';
 export const format = '[Gen 9 Champions] VGC 2026 Reg M-D';
 export const origin = 'http://127.0.0.1:48731';
+export const officialCapture = 'official-client';
+export const officialPlayOrigin = 'https://play.pokemonshowdown.com';
+export const officialFormatId = 'gen9championsvgc2026regmd';
+export const officialTiers = [format, '[Champions] VGC 2026 Reg M-D', '[Champions] VGC Reg M-D'];
 
 const commands = new Set((
   'teamsize gametype gen tier clearpoke poke teampreview start turn switch drag replace detailschange faint move cant upkeep win tie swap ' +

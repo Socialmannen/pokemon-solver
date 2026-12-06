@@ -1,6 +1,16 @@
 # Champions Coach Local för Chromium
 
-Tillägget visar rekommendationer från sparade Showdown-beslut. Det körs separat från kameran och använder samma lokala Reg M-D-motor som projektet `champions-coach`. Tillägget aktiveras via popupen och dess enda värdbehörighet är loopback. Koden låser adressen till `127.0.0.1:48731` och dialogen läser en vald inspelning, en lokal inspelningsflik eller ett uttryckligen valt lokalt simulatorrum.
+Tillägget visar rekommendationer från lokala Showdown-beslut och kan läsa officiella matchlägen och replays. Det använder samma lokala Reg M-D-dubbelmotor som `champions-coach`. Popupen aktiverar funktionerna. Loopback är tilläggets enda permanenta värdbehörighet.
+
+## Officiella Showdown
+
+1. Ladda om det uppackade tillägget på `chrome://extensions`. Kör `bun run server.ts --inspect-only` från `champions-showdown-local` för lägeskontroll utan lagmodell.
+2. Öppna ditt aktuella Champions Reg M-D-dubbelrum på `https://play.pokemonshowdown.com` och välj **Läs officiellt matchläge** i popupen. Den läser den aktiva flikens egen begäran och offentliga logg på klicket. Den lokala motorn kontrollerar format, tur och begäran och svarar med den verifierade fasen.
+3. För efteranalys, öppna en offentlig Reg M-D-dubbelreplay på `https://replay.pokemonshowdown.com` och välj **Granska officiell replay**. Det läget fungerar även när motorn är avstängd. Popupen visar öppningspar, drag, mål, byten, utslagningar och synliga fälteffekter om loggen räcker. Replayläget hämtar bara sidans offentliga `.log` utan cookies. Ingen replay skickas till motorn eller sparas.
+
+Officiella liveflikar har skrivskyddad lägeskontroll. Showdowns klient ger en egen begäran men saknar en tillförlitlig markör för att rummet är en samtyckt, orankad direktutmaning. Smogon förbjuder direkt spelhjälp under turneringar. Matchråd i den lokalt körda klienten används fortfarande som tidigare. BSS Reg M-D är singlar och ingår inte. En offentlig replay saknar den egna beslutspunkt som krävs för lagliga dragförslag. [Showdowns regler](https://pokemonshowdown.com/rules), [Smogons turneringsregler](https://www.smogon.com/forums/threads/tournament-rules-and-general-guidelines.3642760/), [officiella klienten](https://github.com/smogon/pokemon-showdown-client/blob/master/play.pokemonshowdown.com/src/panel-battle.tsx), [replay-API](https://github.com/smogon/pokemon-showdown-client/blob/master/WEB-API.md#replays)
+
+`node test/standard-client-browser.cjs --hosted-fixture` provar den officiella adressen med en fiktiv match och replay i en isolerad Chromium-profil. Testkopian av tillägget får tillfällig testbehörighet för att efterlikna popupens `activeTab`-åtkomst. Det levererade tillägget har ingen permanent åtkomst till de officiella sidorna.
 
 ## Kör lokalt
 

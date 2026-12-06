@@ -1,12 +1,14 @@
 // This function runs only in the explicitly selected tab. Keep it self-contained
 // so Chromium can execute it in the page's main world without adding a listener.
-export function readStandardClient(allowedCommands) {
-  if (location.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(location.hostname)) return null;
+export function readStandardClient(allowedCommands, official) {
+  if (official ? location.origin !== official.origin :
+    location.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(location.hostname)) return null;
   const modern = globalThis.PS?.room;
   const classic = globalThis.app?.curRoom;
   const room = modern ?? classic;
   const connected = modern ? globalThis.PS.connection?.connected === true : globalThis.app?.socket?.readyState === 1;
   if (!connected || !room || (modern && room.connected !== true) || !/^battle-[a-z0-9-]+$/.test(room.id)) return null;
+  if (official && !new RegExp('^battle-' + official.formatId + '-[0-9]+(?:-[a-z0-9]+pw)?$').test(room.id)) return null;
   const request = room.request;
   const side = modern ? room.side?.id : room.side;
   if (!['p1', 'p2'].includes(side) || request?.side?.id !== side || request.wait ||
@@ -64,6 +66,7 @@ export function readStandardClient(allowedCommands) {
     const fields = line.split('|');
     const command = fields[1];
     if (!allowed.has(command)) continue;
+    if (official && command === 'tier' && official.tiers.includes(fields[2])) fields[2] = official.tiers[0];
     const healthFields = ['switch', 'drag', 'replace'].includes(command) ? [[2, 4]] :
       ['-damage', '-heal', '-sethp'].includes(command) ? [[2, 3]] : [];
     if (command === '-sethp' && /^p[12][ab]?: /.test(fields[4])) healthFields.push([4, 5]);

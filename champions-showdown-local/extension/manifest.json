@@ -12,6 +12,6 @@
     "run_at": "document_idle"
   }],
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'none'; connect-src http://127.0.0.1:48731"
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src http://127.0.0.1:48731 https://replay.pokemonshowdown.com"
   }
 }

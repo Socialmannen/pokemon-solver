@@ -1,5 +1,6 @@
 import { publicProtocol } from './protocol.mjs';
-import { activeCapture, activeStandardClient, requestAdvice } from './transport.mjs';
+import { activeCapture, activeStandardClient, requestAdvice, requestInspection } from './transport.mjs';
+import { activeOfficialReplay } from './official-replay.mjs';
 
 const result = document.querySelector('#result');
 let generation = 0;
@@ -67,6 +68,22 @@ function analyzeTab(kind) {
 document.querySelector('#from-tab').addEventListener('click', () => analyzeTab('saved'));
 document.querySelector('#from-room').addEventListener('click', () => analyzeTab('room'));
 document.querySelector('#from-client').addEventListener('click', () => analyzeTab('standard'));
+document.querySelector('#from-official').addEventListener('click', () => show(async token => {
+  const { input, verify } = await activeStandardClient(chrome.tabs, chrome.scripting, true);
+  if (token !== generation) return {};
+  watch(token, verify);
+  const report = await requestInspection(input);
+  await verify();
+  const phase = { teampreview: 'Lagval', move: 'Dragval', switch: 'Tvingat byte' }[report.phase];
+  return { reason: phase + ' · tur ' + report.cutoff.turn + ' · ' + report.visibleEvents + ' offentliga händelser\n' +
+    'Läget har kontrollerats av den lokala motorn. Spelråd visas i lokala matcher.' };
+}));
+document.querySelector('#from-replay').addEventListener('click', () => show(async token => {
+  const { verify, read } = await activeOfficialReplay(chrome.tabs);
+  if (token !== generation) return {};
+  watch(token, verify);
+  return { reason: await read() };
+}));
 addEventListener('pagehide', () => stopWatching?.());
 
 document.querySelector('#from-file').addEventListener('submit', event => {

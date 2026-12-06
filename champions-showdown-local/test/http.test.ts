@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { requestAdvice } from '../extension/transport.mjs';
-import { origin } from '../extension/protocol.mjs';
+import { requestAdvice, requestInspection } from '../extension/transport.mjs';
+import { officialCapture, officialFormatId, origin } from '../extension/protocol.mjs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -37,6 +37,14 @@ test('loopback serves a sanitized capture and accepts a deliberate local recomme
     expect((await fetch(state, { method: 'POST', body: '{}' })).status).toBe(404);
     expect((await fetch(origin + '/recommend', {
       method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://play.pokemonshowdown.com' }, body: '{}',
+    })).status).toBe(403);
+    const source = { room: 'battle-' + officialFormatId + '-123', tab: officialCapture, capture: officialCapture };
+    const hosted = { ...observation, source, own: { ...observation.own, source } };
+    const inspection = await requestInspection(hosted);
+    expect(inspection).toMatchObject({ status: 'inspected', phase: 'teampreview' });
+    expect(inspection.recommendation).toBeUndefined();
+    expect((await fetch(origin + '/recommend', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ observation: hosted, expected: { ...source, ...hosted.cutoff, side: hosted.side }, consent: true }),
     })).status).toBe(403);
   } finally {
     process.kill();

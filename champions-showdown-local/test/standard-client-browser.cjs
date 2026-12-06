@@ -1,10 +1,11 @@
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
-const { mkdtemp, readFile, rm, writeFile } = require('node:fs/promises');
+const { cp, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises');
 const { join, resolve } = require('node:path');
 const { tmpdir } = require('node:os');
 const { chromium } = require(process.env.CHAMPIONS_PLAYWRIGHT_MODULE || 'playwright');
+const { verifyHostedFixture } = require('./hosted-client-fixture.cjs');
 
 const root = resolve(__dirname, '..');
 const checkout = resolve(process.env.CHAMPIONS_OFFICIAL_CLIENT || '');
@@ -38,6 +39,31 @@ async function send(path, data) {
 }
 
 async function main() {
+  if (process.argv.includes('--hosted-fixture')) {
+    const folder = await mkdtemp(join(process.env.CHAMPIONS_BROWSER_PROFILE_ROOT || tmpdir(), 'champions-hosted-'));
+    let browser, closeCoach;
+    try {
+      const copied = join(folder, 'extension');
+      await cp(extension, copied, { recursive: true });
+      const manifestFile = join(copied, 'manifest.json');
+      const manifest = JSON.parse(await readFile(manifestFile, 'utf8'));
+      assert.deepEqual(manifest.host_permissions, ['http://127.0.0.1/*']);
+      // A temporary test grant simulates activeTab after opening the actual toolbar popup.
+      manifest.host_permissions.push('https://play.pokemonshowdown.com/*');
+      manifest.permissions.push('tabs');
+      await writeFile(manifestFile, JSON.stringify(manifest));
+      closeCoach = await start('server.ts', ['--inspect-only'], 'Local coach listening');
+      browser = await chromium.launchPersistentContext(join(folder, 'profile'), { channel: 'chromium',
+        chromiumSandbox: true, headless: true, timeout: 20_000,
+        args: ['--disable-extensions-except=' + copied, '--load-extension=' + copied] });
+      await verifyHostedFixture(browser, JSON.parse(await readFile(join(root, 'fixtures', 'move-capture.json'), 'utf8')));
+    } finally {
+      await browser?.close();
+      await closeCoach?.();
+      await rm(folder, { recursive: true, force: true, maxRetries: 5 });
+    }
+    return;
+  }
   assert.ok(process.env.CHAMPIONS_OFFICIAL_CLIENT, 'Set CHAMPIONS_OFFICIAL_CLIENT to the built upstream checkout');
   const folder = await mkdtemp(join(process.env.CHAMPIONS_BROWSER_PROFILE_ROOT || tmpdir(), 'champions-standard-'));
   let browser, closeFixture;
