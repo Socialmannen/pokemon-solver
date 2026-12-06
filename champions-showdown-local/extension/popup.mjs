@@ -18,6 +18,7 @@ async function show(operation) {
       recommendation.reserves ? 'Reserver  ' + recommendation.reserves.join(' + ') : '',
       'Tur ' + report.cutoff.turn + ' · ' + report.compatible + ' kompatibla hypoteser',
       report.modelBasis === 'observed-opening' ? 'Tur ett utifrån synlig öppning. Motståndarens set och reserver är hypoteser.' : '',
+      report.modelBasis === 'observed-continuation' ? 'Bygger på den offentliga matchloggen. Motståndarens set och reserver är hypoteser.' : '',
       report.coverage?.scope === 'shortlisted-move-pairs'
         ? 'Upp till ' + report.coverage.maxPairsPerSide + ' föreslagna dragpar per sida.' : '',
     ].filter(Boolean).join('\n') : report.reason;

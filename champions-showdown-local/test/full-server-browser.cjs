@@ -63,6 +63,7 @@ async function decision(page, mode) {
 
 async function analyze(popup, page) {
   await page.bringToFront();
+  const started = performance.now();
   const sent = popup.waitForRequest(request => request.url() === coachUrl && request.method() === 'POST', { timeout: 7000 });
   const reply = popup.waitForResponse(response => response.url() === coachUrl, { timeout: 20000 });
   await popup.locator('#from-client').evaluate(button => button.click());
@@ -71,7 +72,7 @@ async function analyze(popup, page) {
   const result = await (await reply).json();
   await popup.waitForFunction(() => document.querySelector('#result').textContent &&
     !document.querySelector('#result').textContent.startsWith('Analyserar lokalt'), null, { timeout: 8000 });
-  return { result, observation, expected };
+  return { result, observation, expected, wallMs: Math.round(performance.now() - started) };
 }
 
 async function main() {
@@ -103,23 +104,34 @@ async function main() {
     const { Teams } = require(join(showdown, 'dist/sim/teams.js'));
     async function fixture(phase) {
       const model = JSON.parse(await readFile(join(root, 'fixtures', phase + '-model.json'), 'utf8'));
-      // Deliberately avoid a dual Intimidate Speed tie in this synthetic trial.
+      model.own.find(set => set.species === 'Incineroar').moves[0] = 'Parting Shot';
+      model.own.find(set => set.species === 'Gholdengo').moves[0] = 'Nasty Plot';
+      // Distinct speeds allow a stable test of the full public order.
       for (const row of model.hypotheses) {
         const lead = row.opponent.find(set => set.species === 'Incineroar');
         lead.evs.atk -= 1;
         lead.evs.spe = 1;
+        lead.moves[1] = 'Bulk Up';
+        const gholdengo = row.opponent.find(set => set.species === 'Gholdengo');
+        gholdengo.evs.spa -= 1;
+        gholdengo.evs.spe += 1;
+        gholdengo.moves[0] = 'Night Shade';
       }
       return model;
     }
     const preview = await fixture('preview');
     const p1 = await prepareClient(browser, actors[0], Teams.pack(preview.own));
     const p2 = await prepareClient(browser, actors[1], Teams.pack(preview.hypotheses[0].opponent));
-    await send(p1, '/challenge ' + actors[1] + ', ' + format);
-    await p2.waitForFunction(name => Object.values(globalThis.PS.rooms).some(room => room.challenged && room.pmTarget?.toLowerCase().trim() === name.toLowerCase()),
-      actors[0], { timeout: 8000 });
-    await send(p2, '/accept ' + actors[0]);
-    const first = await decision(p1, 'team');
-    console.log(JSON.stringify({ fullServer: true, stage: 'team', rqid: first.rqid }));
+    async function challenge() {
+      await send(p1, '/challenge ' + actors[1] + ', ' + format);
+      await p2.waitForFunction(name => Object.values(globalThis.PS.rooms).some(room => room.challenged && room.pmTarget?.toLowerCase().trim() === name.toLowerCase()),
+        actors[0], { timeout: 8000 });
+      await send(p2, '/accept ' + actors[0]);
+      const match = await decision(p1, 'team');
+      console.log(JSON.stringify({ fullServer: true, stage: 'team', rqid: match.rqid }));
+      return match;
+    }
+    let first = await challenge();
 
     async function coach(phase, check) {
       const model = await fixture(phase);
@@ -135,7 +147,8 @@ async function main() {
       try {
         const report = await analyze(popup, p1);
         console.log(JSON.stringify({ phase, modelBasis: report.result.modelBasis, status: report.result.status,
-          phaseReported: report.result.phase, cutoff: report.observation.cutoff, advice: Boolean(report.result.recommendation) }));
+          phaseReported: report.result.phase, cutoff: report.observation.cutoff, advice: Boolean(report.result.recommendation),
+          wallMs: report.wallMs, engineMs: report.result.elapsedMs }));
         if (check) await check(report);
         return report.result;
       } finally {
@@ -175,6 +188,54 @@ async function main() {
     });
     console.log(JSON.stringify({ seedlessPreview: previewAdvice.status, seedlessOpening: openingMove.status,
       compatibleScenarios: openingMove.compatible, incompleteOpeningRejected: true }));
+
+    for (const knockout of [false, true]) {
+      const previousRoom = first.room;
+      await send(p1, '/forfeit', previousRoom);
+      await p1.waitForFunction(id => globalThis.PS.rooms[id]?.battle?.ended, previousRoom, { timeout: 7000 });
+      await p2.waitForFunction(id => globalThis.PS.rooms[id]?.battle?.ended, previousRoom, { timeout: 7000 });
+      await send(p1, '/utm ' + Teams.pack(preview.own));
+      await send(p2, '/utm ' + Teams.pack(preview.hypotheses[0].opponent));
+      first = await challenge();
+      assert.notEqual(first.room, previousRoom);
+      await send(p1, '/choose team 2143|' + first.rqid, first.room);
+      await send(p2, '/choose team 2156', first.room);
+      const one = await decision(p1, 'move');
+      await send(p1, '/choose ' + (knockout ? 'move 3 1, move 1' : 'move 4, move 2') + '|' + one.rqid, one.room);
+      await send(p2, '/choose ' + (knockout ? 'move 4, move 1 2' : 'move 4, move 2'), one.room);
+      await p1.waitForFunction(id => globalThis.PS.room.request?.rqid > id, one.rqid, { timeout: 7000 });
+      const two = await decision(p1, 'move');
+      await coach('move', async ({ result, expected, observation }) => {
+        assert.equal(observation.cutoff.turn, 2);
+        assert.equal(result.status, 'complete', result.reason);
+        assert.equal(result.modelBasis, 'observed-continuation');
+        const missing = { ...observation, lines: observation.lines.map(line => line.startsWith('|move|p2a:') ? '' : line) };
+        assert.notDeepEqual(missing.lines, observation.lines);
+        const rejected = await fetch(coachUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ observation: missing, expected }) }).then(response => response.json());
+        assert.equal(rejected.status, 'unmatched');
+        assert.equal(rejected.recommendation, undefined);
+      });
+      await send(p1, '/choose ' + (knockout ? 'move 4, move 3 2' : 'move 1 1, move 1') + '|' + two.rqid, two.room);
+      await send(p2, '/choose ' + (knockout ? 'move 2, move 3 2' : 'move 2, move 1 1'), two.room);
+      const replacement = await decision(p1, 'switch');
+      const switched = await coach('move', async ({ result, observation }) => {
+        assert.equal(observation.cutoff.turn, 2);
+        assert.equal(observation.lines.some(line => line.startsWith('|faint|p1b:')), knockout);
+        if (knockout) {
+          const progress = observation.lines.slice(observation.lines.indexOf('|turn|2') + 1);
+          assert.ok(!progress.some(line => line.startsWith('|move|p1b:')), 'The knocked-out slot did not reveal its chosen move');
+        }
+        assert.equal(result.status, 'complete', result.reason);
+        assert.equal(result.phase, 'switch');
+        assert.equal(result.modelBasis, 'observed-continuation');
+        await send(p1, '/choose ' + result.recommendation.protocol + '|' + replacement.rqid, replacement.room);
+        await p1.waitForFunction(id => globalThis.PS.room.request?.rqid > id, replacement.rqid, { timeout: 7000 });
+        await popup.waitForFunction(() => document.querySelector('#result').textContent.includes('inaktuell'), null, { timeout: 7000 });
+      });
+      console.log(JSON.stringify({ turnTwo: true, reasonForSwitch: knockout ? 'knockout' : 'pivot',
+        acceptedSyntheticReplacement: switched.status === 'complete', incompleteTurnRejected: true }));
+    }
   } finally {
     await browser?.close();
     for (const close of stop.reverse()) await close();

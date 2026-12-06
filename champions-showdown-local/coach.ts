@@ -6,6 +6,7 @@ import { searchOneTurn } from '../champions-coach/src/simulator';
 import { enumerateChoices, enumerateReplacements } from '../champions-coach/src/choices';
 import { TeamValidator } from '../champions-coach/node_modules/pokemon-showdown/dist/sim/team-validator.js';
 import { format, ownRequest, publicProtocol, readObservation, version } from './extension/protocol.mjs';
+import { continueFromOpening, observedTurns } from './observed-turns';
 
 export const formatid = 'gen9championsvgc2026regmd';
 export const revision = '7aa073fb2e466ad984fa24619312f87e42543a46';
@@ -78,10 +79,9 @@ function equal(left: unknown, right: unknown) {
 
 type Observation = ReturnType<typeof readObservation>;
 
-function openingBattles(side: Side, own: Set[], opponent: Set[], observation: Observation) {
+function openingBattles(side: Side, own: Set[], opponent: Set[], observation: Observation, events: string[]) {
   const pokemon = observation.request?.side.pokemon;
   const foe = other(side);
-  const events = observation.events;
   const startIndex = events.indexOf('|start');
   const switches = events.slice(startIndex + 1).filter(line => line.startsWith('|switch|'));
   if (startIndex < 0 || switches.length !== 4 || pokemon?.length !== 4 ||
@@ -123,6 +123,7 @@ function openingBattles(side: Side, own: Set[], opponent: Set[], observation: Ob
 }
 
 export function recommend(model: Model, raw: unknown, context: Parameters<typeof readObservation>[1]) {
+  const started = performance.now();
   if (model.version !== version || model.revision !== revision || model.provenance !== 'model-hypotheses' ||
       sides.every(side => model.side !== side) || !Array.isArray(model.own) || model.own.length !== 6 ||
       !Array.isArray(model.hypotheses) || !model.hypotheses.length || model.hypotheses.length > 12 ||
@@ -151,21 +152,33 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
   });
   const hasReplay = (hypothesis: Hypothesis): hypothesis is Scenario =>
     Array.isArray(hypothesis.seed) && Array.isArray(hypothesis.history);
-  const observedOpening = phase === 'move' && cutoff.turn === 1 && !model.hypotheses.some(hasReplay);
-  if (!observedOpening && phase !== 'teampreview' && !model.hypotheses.some(hasReplay)) {
-    return { status: 'model-required', reason: 'Drag och byten kräver simuleringsseed och valhistorik i en kompatibel hypotes', cutoff };
+  const observedModel = phase !== 'teampreview' && !model.hypotheses.some(hasReplay);
+  const trace = observedModel ? observedTurns(observation.events, cutoff.turn) : null;
+  if (observedModel && !trace) {
+    if (cutoff.turn > 2) return { status: 'model-required', reason: 'Efter tur två behövs en förberedd kompatibel modell', cutoff };
+    return { status: 'unmatched', reason: 'Den offentliga loggen saknar ett verifierbart dragförlopp fram till beslutet', cutoff };
   }
+  const observedOpening = Boolean(trace && trace.steps.length === 0);
+  let reconstructionIncomplete = false;
   const observedOwn = observedGenders(model.own, model.side, observation.events);
   const compatible = model.hypotheses.flatMap(hypothesis => {
     const observedHypothesis = { ...hypothesis, opponent: observedGenders(hypothesis.opponent, other(model.side), observation.events) };
     const matches = (battle: Battle) => !battle.ended && battle.turn === cutoff.turn && battle[model.side].requestState === phase &&
       equal(publicProtocol(publicLog(battle)), observation.events) &&
       (!request || equal(ownRequest(battle[model.side].activeRequest, model.side), request));
-    if (observedOpening) {
-      const openings = openingBattles(model.side, observedOwn, observedHypothesis.opponent, observation);
-      return openings.filter(({ battle }) => matches(battle)).map(({ battle, reserves }) => ({ battle,
-        hypothesis: { ...observedHypothesis, id: JSON.stringify([hypothesis.id, ...reserves]),
-          weight: hypothesis.weight / openings.length } }));
+    if (trace) {
+      const openings = openingBattles(model.side, observedOwn, observedHypothesis.opponent, observation, trace.opening);
+      return openings.flatMap(({ battle, reserves }) => {
+        if (reconstructionIncomplete) return [];
+        const states = continueFromOpening(battle, trace, started + 5_000);
+        if (!states) {
+          reconstructionIncomplete = true;
+          return [];
+        }
+        const matching = states.filter(matches);
+        return matching.map((state, index) => ({ battle: state, hypothesis: { ...observedHypothesis,
+          id: JSON.stringify([hypothesis.id, ...reserves, index]), weight: hypothesis.weight / openings.length / matching.length } }));
+      });
     }
     if (phase === 'teampreview') {
       const battle = start(observedOwn, observedHypothesis.opponent, model.side, [1, 2, 3, 4]);
@@ -177,6 +190,7 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
     const battle = modelBattle({ ...model, own: observedOwn }, { ...hypothesis, opponent: observedHypothesis.opponent });
     return matches(battle) ? [{ hypothesis: observedHypothesis, battle }] : [];
   });
+  if (reconstructionIncomplete) return { status: 'incomplete', reason: 'Öppningens fortsättning överskred budgeten för att verifiera alla scenarier', cutoff };
   if (!compatible.length) return { status: 'unmatched', reason: 'Ingen lokal hypotes matchar den offentliga loggen och din request', cutoff };
   if (phase === 'teampreview') {
     const ranking = rankPreview({ schemaVersion: 1, own: model.own, visible,
@@ -184,11 +198,11 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
     return { status: 'complete', format, phase, cutoff, compatible: compatible.length, recommendation: ranking.best };
   }
   // Preserve samples in every compatible scenario as the number of possible benches grows.
-  const maxPairs = observedOpening ? Math.max(2, Math.min(6, Math.floor(Math.sqrt(200 / compatible.length)))) : 12;
-  const ownLegal = observedOpening ? compatible.map(({ battle }) =>
+  const maxPairs = observedModel ? Math.max(2, Math.min(6, Math.floor(Math.sqrt(200 / compatible.length)))) : 12;
+  const ownLegal = observedModel && phase === 'move' ? compatible.map(({ battle }) =>
     new Set(enumerateChoices(battle, model.side, true).map(choice => choice.protocol))) : [];
-  const shortlist = (battle: Battle, side: Side) => enumerateChoices(battle, side, true, !observedOpening || side !== model.side)
-    .filter(choice => side !== model.side || !observedOpening ||
+  const shortlist = (battle: Battle, side: Side) => enumerateChoices(battle, side, true, !observedModel || side !== model.side)
+    .filter(choice => side !== model.side || !observedModel ||
       (choice.protocol.split(', ').every(action => action.startsWith('move ')) &&
         ownLegal.every(legal => legal.has(choice.protocol))))
     .sort((a, b) => (a.policyPenalty ?? 0) - (b.policyPenalty ?? 0) || b.weight - a.weight || a.protocol.localeCompare(b.protocol))
@@ -196,7 +210,7 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
   const scenarios = compatible.map(({ hypothesis, battle }) => ({ setId: hypothesis.id, battle: battle.toJSON(),
     opponentChoices: phase === 'move' ? shortlist(battle, other(model.side)) : undefined }));
   const ownChoices = phase === 'move' ? shortlist(compatible[0]!.battle, model.side) : undefined;
-  if (observedOpening && (!ownChoices?.length || scenarios.some(scenario => !scenario.opponentChoices?.length))) {
+  if (observedModel && phase === 'move' && (!ownChoices?.length || scenarios.some(scenario => !scenario.opponentChoices?.length))) {
     return { status: 'unmatched', reason: 'Lagliga dragpar kunde inte verifieras i alla kompatibla öppningslägen', cutoff };
   }
   const total = compatible.reduce((sum, { hypothesis }) => sum + hypothesis.weight, 0);
@@ -211,9 +225,14 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
     maxDepth: 1, minSamples: 2, nodeBudget: Math.max(24, branchCount * 5), timeMs: 8_000, seed: 116 }, weights, evaluatePosition);
   const best = search.minimumSamplesComplete ? rankCandidates(search.rows).robust[0] : null;
   if (!best?.protocol) return { status: 'incomplete', reason: 'Sökbudgeten räckte inte till motdragen i kortlistan', cutoff };
+  if (observedModel && phase === 'switch' && compatible.some(({ battle }) =>
+    !enumerateReplacements(battle, model.side).some(choice => choice.protocol === best.protocol))) {
+    return { status: 'unmatched', reason: 'Inget byte kunde verifieras i alla kompatibla scenarier', cutoff };
+  }
   return { status: 'complete', format, phase, cutoff, compatible: compatible.length,
     recommendation: { protocol: best.protocol, label: best.ownPair, heuristic: best.value },
     coverage: { scope: ownChoices ? 'shortlisted-move-pairs' : 'enumerated-forced-replacements',
       maxPairsPerSide: ownChoices ? maxPairs : null, samplesPerBranch: search.samplesPerBranch, totalBranches: search.totalBranches },
-    ...(observedOpening ? { modelBasis: 'observed-opening' } : {}) };
+    ...(observedModel ? { modelBasis: observedOpening ? 'observed-opening' : 'observed-continuation',
+      elapsedMs: Math.round(performance.now() - started) } : {}) };
 }
