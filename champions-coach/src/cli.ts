@@ -6,6 +6,7 @@ import { rankPreview, type PreviewInput } from './preview';
 import { updateSetWeights } from './inference';
 import { searchOneTurn } from './simulator';
 import { prepareReplay } from './replay';
+import { prepareVideoDecision, verifyVideoPublication } from './video-decision';
 import type { InputFile } from './types';
 
 const EXPECTED_REVISION = '7aa073fb2e466ad984fa24619312f87e42543a46';
@@ -33,6 +34,8 @@ const getFlag = (name: string, fallback: string) => {
 const inputPath = getFlag('--input', '');
 const replayPath = getFlag('--replay', '');
 const replayContextPath = getFlag('--replay-context', '');
+const videoMode = args.includes('--video-decision');
+const publicationPath = getFlag('--video-publication-context', '');
 const optionalNumber = (name: string) => args.includes(name) ? Number(getFlag(name, 'NaN').trim() || 'NaN') : undefined;
 const policySeed = optionalNumber('--policy-seed');
 async function readLotteryOptions(): Promise<LotteryOptions | undefined> {
@@ -64,26 +67,37 @@ if (args[0] === 'preview' && inputPath) {
     process.exitCode = 1;
   }
 } else if (args[0] !== 'analyze' || !inputPath) {
-  console.error('Usage: bun run src/cli.ts <analyze|preview> --input <file.json> [--policy-seed 96] [--point-tolerance 10] [--relative-limit 0.15] [--calibration file.json --win-floor 0.10] [--allow-reserves] [--json]');
+  console.error('Usage: bun run src/cli.ts <analyze|preview> --input <file.json> [--replay observations.jsonl --replay-context context.json [--video-decision]] [--policy-seed 96] [--allow-reserves] [--json]');
   process.exitCode = 2;
 } else {
+  await analyze();
+}
+
+async function analyze() {
   try {
     const lotteryOptions = await readLotteryOptions();
     const base: unknown = JSON.parse(await readFile(inputPath, 'utf8').then(text => text.trim()));
     assertInput(base);
-    if ((args.includes('--replay') || args.includes('--replay-context')) && (!replayPath || !replayContextPath)) {
+    if ((videoMode || args.includes('--replay') || args.includes('--replay-context')) && (!replayPath || !replayContextPath)) {
       throw new Error('Replay requires both --replay and --replay-context');
     }
-    const replay = replayPath ? prepareReplay(base, await readFile(replayPath, 'utf8'),
-      JSON.parse((await readFile(replayContextPath, 'utf8')).trim())) : undefined;
-    const input = replay?.input ?? base;
+    const observations = replayPath ? await readFile(replayPath, 'utf8') : undefined;
+    const replayContext: unknown = replayPath ? JSON.parse((await readFile(replayContextPath, 'utf8')).trim()) : undefined;
+    const video = videoMode ? prepareVideoDecision(base, observations!, replayContext) : undefined;
+    const replay = !videoMode && observations !== undefined ? prepareReplay(base, observations, replayContext) : undefined;
+    if (video?.status === 'abstained') {
+      console.log(args.includes('--json') ? JSON.stringify(video, null, 2) : 'Avstår från dragråd: ' + video.reason);
+      process.exitCode = 1;
+      return;
+    }
+    const input: InputFile = video?.input ?? replay?.input ?? base;
     const total = input.opponentSets.reduce((sum, set) => sum + set.weight, 0);
     if (!total) throw new Error('At least one opponent set must have positive prior weight');
     const posterior = updateSetWeights(input.opponentSets.map(set => ({ ...set, weight: set.weight / total })), input.evidence);
     if (!posterior.some(set => set.weight > 0)) throw new Error('Observed evidence excludes every supplied complete set hypothesis.');
     const setWeights = new Map(posterior.map(set => [set.id, set.weight]));
     const config = input.search;
-    const allowReserves = args.includes('--allow-reserves');
+    const allowReserves = videoMode || args.includes('--allow-reserves');
     const search = config && searchOneTurn({
       player: input.player,
       expectedFormat: 'gen9championsvgc2026regmd',
@@ -97,6 +111,7 @@ if (args[0] === 'preview' && inputPath) {
       seed: Number(getFlag('--seed', String(config.seed ?? 42))),
       tactical: !args.includes('--hp-only'),
       allowReserves,
+      observedHp: video?.observedHp,
     }, setWeights, args.includes('--hp-only')
       ? (position, player) => {
         const hp = (side: 'p1' | 'p2') => {
@@ -108,6 +123,13 @@ if (args[0] === 'preview' && inputPath) {
       : evaluatePosition);
     const rows = search ? (search.minimumSamplesComplete ? search.rows : []) :
       (input.candidateValues ?? []).map(row => ({ ...row, setWeight: setWeights.get(row.setId) ?? 0 }));
+    if (video && !search?.minimumSamplesComplete) {
+      const abstention = { status: 'abstained', code: 'search-budget', reason: 'Sökbudgeten räckte inte för en komplett jämförelse.',
+        videoDecision: video.report, searchMs: search?.elapsedMs };
+      console.log(args.includes('--json') ? JSON.stringify(abstention, null, 2) : 'Avstår från dragråd: ' + abstention.reason);
+      process.exitCode = 1;
+      return;
+    }
     const ranking = rankCandidates(rows);
     const mixed = search ? mixedMaximin(rows) : null;
     const lottery = lotteryOptions ? decisionLottery(ranking.robust.map(choice => ({
@@ -121,15 +143,25 @@ if (args[0] === 'preview' && inputPath) {
       new Map([[lottery.selected.choice.ownPair, 1]])) : null;
     const stateScore = evaluatePosition(input.position, input.player);
     const { rows: _searchRows, ...coverage } = search ?? { rows: [] };
+    const publication = video && publicationPath ? verifyVideoPublication(video.report, await readFile(replayPath, 'utf8'),
+      JSON.parse((await readFile(publicationPath, 'utf8')).trim())) : undefined;
+    if (publication?.status === 'abstained') {
+      console.log(args.includes('--json') ? JSON.stringify({ ...publication, searchMs: search?.elapsedMs }, null, 2) :
+        'Avstår från dragråd: ' + publication.reason);
+      process.exitCode = 1;
+      return;
+    }
     const report = {
       status: search ? (search.minimumSamplesComplete ? 'complete' : 'incomplete') : 'imported-one-ply-outcomes',
       format: input.format,
       simulatorRevision: EXPECTED_REVISION,
       scoreType: 'heuristic advantage score',
-      positionValue: stateScore,
+      positionValue: videoMode ? undefined : stateScore,
       partialProfiles: input.partialProfiles ?? [],
       dataSource: input.dataSource,
       replay: replay?.report,
+      videoDecision: video?.report,
+      publication,
       posteriorSets: posterior.map(({ weight, ...set }) => ({ ...set, probability: weight })),
       search: search ? coverage : null,
       scope: config?.ownChoices || config?.scenarios.some(scenario => scenario.opponentChoices) ? 'supplied choice lists' :
@@ -150,7 +182,8 @@ if (args[0] === 'preview' && inputPath) {
     };
     console.log(args.includes('--json') ? JSON.stringify(report, null, 2) : [
       ...(replay ? ['Replay ' + replay.report.turn + ' / ' + replay.report.decisionAt + ' / ' + replay.report.source.label + ' / ' + replay.report.applied.length + ' confirmed'] : []),
-      'Fördelspoäng för sparat läge ' + stateScore.total.toFixed(1),
+      ...(video ? ['Videoobservationer verifierade för tur ' + video.report.turn + ' på ' + video.report.adapterMs.toFixed(1) + ' ms'] :
+        ['Fördelspoäng för sparat läge ' + stateScore.total.toFixed(1)]),
       search ? 'Sökdjup ' + search.depth + ', djupaste gren ' + search.deepest + ', ' + search.simulatedTurns + ' simulerade turer på ' + search.elapsedMs + ' ms, ' + search.samplesPerBranch + ' kompletta prov per kombination, ' + search.totalBranches + ' kombinationer (' + report.scope + ')' : 'Importerade poäng',
       ...([['Förväntat val', report.expectedChoice], ['Robust val', report.robustChoice]] as const).map(([label, choice]) =>
         choice ? label + '  ' + choice.ownPair + ' (' + choice.value.toFixed(2) + '). Straffande svar  ' + choice.worstReply.opponentReply :

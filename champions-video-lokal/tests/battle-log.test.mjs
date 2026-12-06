@@ -4,26 +4,26 @@ import { createBattleLogReader, parseBattleMessage } from "../src/battle-log.mjs
 import { replayForDecision } from "../src/replay-adapter.mjs";
 
 test("recognizes move announcements and sends/withdrawals with displayed subjects", () => {
-  const move = parseBattleMessage("The opposing Indeedee used Trick Room!");
+  const move = parseBattleMessage("The opposing Farigiraf used Trick Room!");
   assert.equal(move.name, "move_observed");
-  assert.equal(move.actor, "Indeedee");
+  assert.equal(move.actor, "Farigiraf");
   assert.equal(move.move, "Trick Room");
   assert.equal(move.side, "opponent");
-  assert.deepEqual(parseBattleMessage("Go! Froslass and Sample Mon!").subjects, ["Froslass", "Sample Mon"]);
+  assert.deepEqual(parseBattleMessage("Go! Froslass and Prime Rib!").subjects, ["Froslass", "Prime Rib"]);
   assert.deepEqual(parseBattleMessage("Trainer sent out Toxicroak!").subjects, ["Toxicroak"]);
   assert.equal(parseBattleMessage("Trainer withdrew Toxicroak!").action, "withdraw");
-  assert.equal(parseBattleMessage("Example Mon, come back!").action, "withdraw");
+  assert.equal(parseBattleMessage("valcon, come back!").action, "withdraw");
 });
 
 test("recognizes item events only from an explicit item message", () => {
-  const herb = parseBattleMessage("The opposing Roserade returned its stats to normal using its White Herb!");
+  const herb = parseBattleMessage("The opposing Toxicroak returned its stats to normal using its White Herb!");
   assert.equal(herb.name, "item_observed");
-  assert.equal(herb.actor, "Roserade");
+  assert.equal(herb.actor, "Toxicroak");
   assert.equal(herb.item, "White Herb");
   assert.equal(herb.action, "activated");
-  assert.equal(parseBattleMessage("Sample Mon’s Shuca Berry lessened the damage it took!").item, "Shuca Berry");
+  assert.equal(parseBattleMessage("Prime Rib’s Shuca Berry lessened the damage it took!").item, "Shuca Berry");
   assert.equal(parseBattleMessage("Toxicroak is holding a Life Orb!").action, "revealed");
-  for (const noise of ["Earth Power", "Leftovers", "Example Mon lost some of its HP!", "It failed!", "Toxicroak held its ground!", "Go!"]) {
+  for (const noise of ["Earth Power", "Leftovers", "valcon lost some of its HP!", "It failed!", "Toxicroak held its ground!", "Go!"]) {
     assert.equal(parseBattleMessage(noise), undefined);
   }
 });
@@ -58,4 +58,12 @@ test("confirmation is available to replay only at the confirming timestamp", () 
   assert.equal(rows.length, 1);
   assert.equal(replayForDecision(rows, decisionAt, { mediaTimeSeconds: 3.2, sourceLabel: "sample" }).length, 0);
   assert.equal(replayForDecision(rows, decisionAt, { mediaTimeSeconds: 3.4, sourceLabel: "sample" }).length, 1);
+});
+
+
+test("a detached Held Item heading does not label adjacent OCR text", () => {
+  const reader = createBattleLogReader();
+  for (const time of [0, .2, .4]) {
+    assert.deepEqual(reader.update(["Held Item", "Liquid Voice", "Leftovers"], time).events, []);
+  }
 });

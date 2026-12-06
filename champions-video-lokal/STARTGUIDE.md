@@ -47,13 +47,38 @@ För en inspelning av en fysisk skärm kan terminalen använda läget för filma
     node .\scan-hp.mjs <ffmpeg.exe> <upprätad-video.mp4> <hp-prefix> --filmed
     node .\scan-events.mjs <ffmpeg.exe> <upprätad-video.mp4> <händelse-prefix> --filmed
 
-Filmläget söker efter en sammanhängande färgremsa under HP-panelen. Matchtexten läses med en kontrastanpassning för filmad skärm. Analysen går från sex upp till 24 provbilder per sekund när bildens textområde innehåller textliknande kanter. Drag- och föremålsnamn kontrolleras mot en lokal ordlista från Pokémon Showdown. Aktörens namn måste kunna läsas i flera bildrutor. Vid osäkert namn sparas draget med okänd aktör. Förhandsvisningen av ett lags hållna föremål ingår ännu inte i matchtextavläsningen.
+Filmläget söker efter en sammanhängande färgremsa under HP-panelen. Matchtexten läses med en kontrastanpassning för filmad skärm. Analysen går från sex upp till 24 provbilder per sekund när bildens textområde innehåller textliknande kanter. Drag, föremål och uttryckligen visade förmågor kontrolleras mot lokala ordlistor från Pokémon Showdown. En ungefärlig träff kräver en tydlig kandidat och stöd från minst tre olika provbilder. Exporten behåller OCR-raden i detail, och rättat namn får dessutom ocrCorrection med den avlästa texten och antalet ändringar. En visad förmåga kan exporteras med okänd aktör. Aktörens namn måste kunna läsas i flera bildrutor. Vid osäkert namn sparas draget med okänd aktör. Förhandsvisningen av ett lags hållna föremål ingår ännu inte i matchtextavläsningen.
 Det kompletterande kontrastläget kan läsa andra bildrutor bättre. Kör spåren på exakt samma videofil och kombinera deras loggar med:
 
     node .\scan-events.mjs <ffmpeg.exe> <upprätad-video.mp4> <kontrast-prefix> --filmed-contrast
     node .\reconcile-events.mjs <kontrast-prefix> <händelse-prefix> <kombinerade-händelser.jsonl>
 
+Kantläget ger ett extra OCR-spår för text mot en ljus spelbild. Det smala läget läser enbart drag och använder närliggande bildrutor för att minska brus. Observationen tidsstämplas när även den sista bildrutan i det filtret är tillgänglig.
+
+    node .\scan-events.mjs <ffmpeg.exe> <upprätad-video.mp4> <kant-prefix> --filmed-edges
+    node .\scan-events.mjs <ffmpeg.exe> <upprätad-video.mp4> <smalt-prefix> --filmed-narrow
+    node .\reconcile-events.mjs <kontrast-prefix> <händelse-prefix> <kombinerade-händelser.jsonl> <kant-prefix> <smalt-prefix>
+
 Kombinationen kräver två separata bildrutor i samma OCR-spår för att fylla i ett tidigare okänt aktörsnamn. Den flyttar observationens mediatid framåt om namnet bekräftades efter draget.
+
+
+För korta matchtexter och brusiga bytesmeddelanden kan du lägga till två OCR-spår som bidrar med bildbevis. De körs på samma upprätade klipp som huvudspåren.
+
+    node .\scan-events.mjs <ffmpeg.exe> <upprätad-video.mp4> <bytes-prefix> --filmed-switch-evidence
+    node .\scan-events.mjs <ffmpeg.exe> <upprätad-video.mp4> <ord-prefix> --filmed-word-evidence
+    node .\reconcile-events.mjs <kontrast-prefix> <händelse-prefix> <kombinerade-händelser.jsonl> <kant-prefix> <smalt-prefix> <bytes-prefix> <ord-prefix>
+
+Ett kort drag kan bekräftas när två bildrutor från olika OCR-spår pekar på samma drag. En av rutorna måste visa hela dragnamnet och en måste visa ordet used. Vid ett svårt byte söker avläsaren flera bildrutor med samma namn. Ett felläst namn vid återkallning kan stödjas av tidigare matchtext i samma klipp. Om två namn fortfarande är möjliga lämnas namnet okänt.
+
+
+Svår vit stridstext på mättad bakgrund kan behöva två kompletterande färgfilter. Båda analyserar samma klipp. Lägg deras prefix sist i kombineringskommandot.
+
+    node .\scan-events.mjs <ffmpeg.exe> <upprätad-video.mp4> <färg-prefix-1> --filmed-chroma-loose
+    node .\scan-events.mjs <ffmpeg.exe> <upprätad-video.mp4> <färg-prefix-2> --filmed-chroma-strict
+
+Färgfiltren kräver det exakta dragnamnet i två bildrutor och ordet used tillsammans med ett entydigt dragnamn i ett annat OCR-spår. Mediatiden blir tidpunkten för den sista bekräftande rutan. Ett ensamt ord som Power räcker inte.
+
+Automatiska terminalrader har okänd tur. Webbsidan tar emot ett manuellt turnummer. Avläsaren exporterar HP för båda egna positionerna och kan tidsstämpla utförda drag och byten. Den saknar automatisk avläsning av dragmenyns öppning och stängning, valbara drag, aktiv väljande position och tillåtna eller markerade mål.
 
 
 ## Kontrakt för dragmotorns import

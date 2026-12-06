@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { displacedScreenEdges } from "../src/calibration.mjs";
 import { createBattleLogReader } from "../src/battle-log.mjs";
-import { inspectChampionsHp } from "../src/champions-hp.mjs";
+import { inspectChampionsHp, createHpConfirmation } from "../src/champions-hp.mjs";
 
 test("a readable move survives an uncertain actor on a filmed screen", () => {
   const reader = createBattleLogReader(true);
@@ -40,4 +40,15 @@ test("a tolerated border position does not trigger a movement warning", () => {
   const edges = offsets => offsets.map(offset => ({ offset, matches: 7 }));
   assert.equal(displacedScreenEdges(edges([1, -1, 9, -3]), edges([-4, 4, 0, 2])), 1);
   assert.equal(displacedScreenEdges(edges([6, -7, 0, 1]), edges([0, 0, 0, 0])), 2);
+});
+test("confirms nearby overlapping filmed bar intervals without crossing a blind frame", () => {
+  const confirm = createHpConfirmation();
+  const bar = (min,max) => ({ status:"observed",method:"bar",min,max });
+  assert.equal(confirm.update(bar(35,55),1,true).stable,false);
+  assert.equal(confirm.update(bar(35,50),1.04,true).stable,false);
+  const stable=confirm.update(bar(30,50),1.08,true);
+  assert.equal(stable.stable,true);
+  assert.deepEqual([stable.min,stable.max],[30,55]);
+  confirm.update({status:"unknown"},1.12,true);
+  assert.equal(confirm.update(bar(35,55),1.16,true).stable,false);
 });

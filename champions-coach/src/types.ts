@@ -66,6 +66,10 @@ export type InputFile = {
     samplesPerRound?: number;
     seed?: number;
   };
+  openingScenarios?: Array<{
+    setId: string;
+    teams: Record<'p1' | 'p2', { team: unknown[]; picked: [number, number, number, number] }>;
+  }>;
 };
 
 

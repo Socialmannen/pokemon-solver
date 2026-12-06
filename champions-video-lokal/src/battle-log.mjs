@@ -1,5 +1,5 @@
 const spacing = /\s+/gu;
-const textKey = text => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+import { createNameMatcher, textKey } from "./ocr-name-match.mjs";
 const messageEnd = /[!.][\s'’•.]*$/u;
 const entity = /^[\p{L}\p{N}][\p{L}\p{N} ,.'’%♀♂-]{0,34}$/u;
 const opposing = /^(?:the )?opposing /iu;
@@ -50,6 +50,16 @@ export function parseBattleMessage(raw, allowUncertainActor = false) {
     return trainer && name && make("switch_observed", { action: "withdraw", subjects: [name], trainer });
   }
 
+  match = /^(?:(.+?)['’]s\s+)?Ability\s*[:–-]\s*(.+)$/iu.exec(line);
+  if (match) {
+    const ability = label(match[2]);
+    if (ability) return make("ability_observed", { action: "revealed", ability, actor: match[1] && actor(match[1]) });
+  }
+  match = /^(?:(.+?)['’]s\s+)?Held Item\s*[:–-]\s*(.+)$/iu.exec(line);
+  if (match) {
+    const item = label(match[2]);
+    if (item) return make("item_observed", { action: "revealed", item, actor: match[1] && actor(match[1]) });
+  }
   for (const [pattern, action] of complete ? itemPatterns : []) {
     match = pattern.exec(line);
     if (!match) continue;
@@ -87,13 +97,65 @@ function fragmentedDamageReduction(raw, itemNames) {
   // between them. Both exact anchors must be in the same OCR line.
   const match = /^(.*?)\b([\p{L}][\p{L}\s'-]+?)\s+less[\s\p{L}\p{P}\p{S}]{0,14}damage\s+it\s+took\b/iu.exec(detail);
   if (!match) return;
-  const words = textKey(match[2]).trim().split(/\s+/u);
+  const words = match[2].trim().split(/\s+/u);
+  const matches = [];
   for (let start = 0; start < words.length; start++) {
-    const item = itemNames.get(words.slice(start).join(" "));
-    if (item) return { name: "item_observed", action: "activated", item, detail };
+    const item = itemNames(words.slice(start).join(" "));
+    if (item) matches.push(item);
+  }
+  const exact = matches.filter(item => !item.correction);
+  const candidates = exact.length ? exact.slice(0, 1) : matches;
+  if (candidates.length === 1) {
+    const [item] = candidates;
+    return { name: "item_observed", action: "activated", item: item.name, detail, ocrCorrection: item.correction };
   }
 }
 
+function fragmentedBattleAction(raw, matchers, species, seenSubjects) {
+  const detail = raw.trim();
+  const line = textKey(detail)
+    .replace(/[!.][\s'’_–—-]*$/u, "")
+    .replace(/[^\p{L}\p{N}\s'’]/gu, "");
+  const movePattern = /^(?:(.*?)\s+)?(used|tsed|jsed|csed|osed|lsed|sed|ued|use|wed|esed|ed|d|us)\s+(\p{L}.*)$/u;
+  const move = movePattern.exec(line);
+  if (move) {
+    const name = witnessedActor(move[1], species, seenSubjects);
+    if (!name && /^(?:ed|d|us)$/u.test(move[2])) return;
+    const match = matchers.move(move[3]);
+    if (match) return {
+      name: "move_observed", detail, move: match.name, actor: name,
+      side: name && opposing.test(move[1]) ? "opponent" : undefined,
+      ocrCorrection: match.correction, approximateContext: true
+    };
+  }
+  const compact = /^(.+?)\s+(?:used|use)\s?['’]?(\p{L}.*)$/u.exec(line);
+  if (compact) {
+    const match = matchers.move(compact[2]);
+    if (match) return {
+      name: "move_observed", detail, move: match.name,
+      actor: witnessedActor(compact[1], species, seenSubjects),
+      ocrCorrection: match.correction, approximateContext: true
+    };
+  }
+  const withdraw = /^(\p{L}[\p{L}\s-]+?)\s+come\s+(?:back|backl)$/u.exec(line);
+  if (withdraw) {
+    const known = witnessedActor(withdraw[1], species, seenSubjects);
+    const match = known ? { name: known } : matchers.switchSpecies(withdraw[1]);
+    if (match) return {
+      name: "switch_observed", detail, action: "withdraw", subjects: [match.name], side: "player",
+      ocrCorrection: match.correction, approximateContext: true
+    };
+  }  const send = /^(?:.+?\s+)?(?:sent|sed|seet|seqt|seft|segt)\s+(?:out|oat)\s+(\p{L}[\p{L}\s-]+)$/u.exec(line);
+  if (send) {
+    const [read] = send[1].trim().split(/\s+and\s+/u);
+    if (read !== send[1].trim()) return;
+    const match = matchers.switchSpecies(read);
+    if (match) return {
+      name: "switch_observed", detail, action: "send_out", subjects: [match.name],
+      ocrCorrection: match.correction, approximateContext: true
+    };
+  }
+}
 function witnessedActor(prefix, species, seenSubjects) {
   if (!prefix) return;
   const words = textKey(prefix).replace(/[’']/gu, "'").trim().split(/\s+/u);
@@ -103,18 +165,22 @@ function witnessedActor(prefix, species, seenSubjects) {
     if (seenSubjects.has(name)) return seenSubjects.get(name);
   }
 }
-function eventKey({ name, action, actor, move, item, subjects, side }) {
+function eventKey({ name, action, actor, move, item, ability, subjects, side }) {
   // A trainer's name isn't needed to identify a repeated send-out message.
-  return textKey([name, action, actor, move, item, subjects?.join("|"), side].join(":"));
+  return textKey([name, action, actor, move, item, ability, subjects?.join("|"), side].join(":"));
 }
 
 function photographedEventWithUncertainActor(event, agreements, required) {
-  return Boolean((event.move || event.item) && (agreements ?? 0) < required);
+  return Boolean((event.move || event.item || event.ability) && (agreements ?? 0) < required);
 }
 
-export function createBattleLogReader(filmed = false, catalog) {
-  const moveNames = new Map(catalog?.moves.map(name => [textKey(name), name]));
-  const itemNames = new Map(catalog?.items.map(name => [textKey(name), name]));
+export function createBattleLogReader(filmed = false, catalog, { approximate = false, minEvidenceSpacing = 0, eventKinds } = {}) {
+  const matchers = {
+    move: createNameMatcher(catalog?.moves, approximate),
+    item: createNameMatcher(catalog?.items, approximate),
+    ability: createNameMatcher(catalog?.abilities, approximate),
+    switchSpecies: createNameMatcher(catalog?.species, approximate)
+  };
   const species = new Map(catalog?.species.map(name => [textKey(name), name]));
   const sightings = new Map();
   const seenSubjects = new Map();
@@ -131,26 +197,42 @@ export function createBattleLogReader(filmed = false, catalog) {
       let status = "unknown";
       const events = [];
       const candidates = new Map();
-      for (const line of lines) {
-        const event = parseBattleMessage(line, filmed) ?? (catalog && fragmentedDamageReduction(line, itemNames));
-        if (event) {
-          if (catalog && event.move) {
-            event.move = moveNames.get(textKey(event.move));
-            if (!event.move) continue;
-          }
-          if (catalog && event.item) {
-            event.item = itemNames.get(textKey(event.item));
-            if (!event.item) continue;
+      for (const [index, line] of lines.entries()) {
+        // Windows OCR line order can put an ability directly after the Held Item label.
+        const adjacentLabel = /^(ability|held item)\s*:?$/iu.exec(line.trim())?.[1];
+        const adjacentValue = adjacentLabel && (catalog || /^ability$/iu.test(adjacentLabel)) && lines[index + 1];
+        const parsed = adjacentValue
+          ? parseBattleMessage(adjacentLabel + ": " + adjacentValue, true)
+          : parseBattleMessage(line, filmed);
+        if (adjacentValue && parsed) parsed.detail = line + "\n" + adjacentValue;
+        let event = parsed ?? (catalog && fragmentedDamageReduction(line, matchers.item));
+        if (approximate && (!event || (event.move && !matchers.move(event.move)) ||
+          (event.action === "withdraw" && !event.subjects.some(name => witnessedActor(name, species, seenSubjects))))) {
+          event = fragmentedBattleAction(line, matchers, species, seenSubjects) ?? event;
+        }
+        if (event && (!eventKinds || eventKinds.includes(event.name))) {
+          const field = event.move ? "move" : event.item ? "item" : event.ability ? "ability" : undefined;
+          if (field && (catalog || field === "ability") && parsed && !event.approximateContext) {
+            const match = matchers[field](event[field]);
+            if (!match) continue;
+            event[field] = match.name;
+            if (match.correction) event.ocrCorrection = match.correction;
           }
           if (catalog && event.actor) {
             event.actor = witnessedActor(event.actor, species, seenSubjects);
             if (!event.actor) event.side = undefined;
           }
-          const photographedLabel = event.move ?? event.item;
-          const key = filmed && photographedLabel
+          const photographedLabel = event.move ?? event.item ?? event.ability;
+          const key = filmed && event.name === "switch_observed" && event.action === "send_out"
+            ? textKey([event.name, event.action, event.subjects.join("|"), event.side].join(":"))
+            : filmed && photographedLabel
             ? [event.name, event.action, textKey(photographedLabel)].join(":")
             : eventKey(event);
           const prior = candidates.get(key);
+          if (prior && Boolean(prior.ocrCorrection) !== Boolean(event.ocrCorrection)) {
+            if (!event.ocrCorrection) candidates.set(key, event);
+            continue;
+          }
           if (prior?.actor && event.actor && textKey(prior.actor) !== textKey(event.actor)) {
             candidates.set(key, { ...event, actor: undefined, side: undefined, ambiguousActor: true });
           } else if (!prior || (!prior.ambiguousActor && event.actor && (!prior.actor || event.side))) {
@@ -168,8 +250,16 @@ export function createBattleLogReader(filmed = false, catalog) {
       }
       for (const [key, event] of candidates) {
         status = "unconfirmed";
-        const seen = sightings.get(key) ?? { started: time, count: 0, identities: new Map() };
+        const seen = sightings.get(key) ?? { started: time, count: 0, lastEvidenceAt: -Infinity, exactCount: 0, directContextCount: 0, identities: new Map() };
+        if (time - seen.lastEvidenceAt < minEvidenceSpacing) continue;
+        seen.lastEvidenceAt = time;
         seen.count++;
+        if (!event.approximateContext) seen.directContextCount++;
+        if (event.ocrCorrection) {
+          seen.corrected ??= { correction: event.ocrCorrection, detail: event.detail };
+        } else {
+          seen.exactCount++;
+        }
         if (event.actor) {
           const identity = textKey(event.actor);
           seen.identities.set(identity, (seen.identities.get(identity) ?? 0) + 1);
@@ -177,12 +267,20 @@ export function createBattleLogReader(filmed = false, catalog) {
         sightings.set(key, seen);
         // Item patterns require an explicit subject/effect and item name.
         const required = event.name === "item_observed" ? 2 : 3;
-        if (seen.count < required) continue;
+        if (seen.exactCount < required && seen.count < Math.max(3, required)) continue;
+        if (seen.exactCount < required) {
+          event.ocrCorrection = seen.corrected.correction;
+          event.detail = seen.corrected.detail;
+        } else {
+          delete event.ocrCorrection;
+        }
         for (const subject of event.subjects ?? []) seenSubjects.set(textKey(subject), subject);
         active = key;
         lastActive = time;
         sightings.clear();
         delete event.ambiguousActor;
+        delete event.approximateContext;
+        if (seen.directContextCount < required) event.ocrContext = "fragmented";
         const identity = event.actor && textKey(event.actor);
         if (filmed && photographedEventWithUncertainActor(event, seen.identities.get(identity), 2)) {
           events.push({ ...event, actor: undefined, side: undefined });

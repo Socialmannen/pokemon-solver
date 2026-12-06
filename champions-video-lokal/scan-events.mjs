@@ -10,16 +10,30 @@ import { createBattleLogReader } from "./src/battle-log.mjs";
 import { denseBattleRate, selectBattleSamples, sampleSelectExpression } from "./src/battle-sampling.mjs";
 
 const [decoder, video, prefix, option] = process.argv.slice(2);
-const dense = option === "--filmed";
+const chroma = option === "--filmed-chroma-loose" ? "loose" : option === "--filmed-chroma-strict" ? "strict" : undefined;
+const words = option === "--filmed-word-evidence";
+const switches = option === "--filmed-switch-evidence";
+const edges = option === "--filmed-edges";
+const narrow = option === "--filmed-narrow";
+const dense = option === "--filmed" || edges || narrow || switches || words || chroma;
 const contrast = option === "--filmed-contrast";
 const filmed = dense || contrast;
 if (!decoder || !video || !prefix || (option && !filmed)) {
-  console.error("node scan-events.mjs <ffmpeg.exe> <video.mp4> <utdata-prefix> [--filmed|--filmed-contrast]");
+  console.error("node scan-events.mjs <ffmpeg.exe> <video.mp4> <utdata-prefix> [--filmed|--filmed-contrast|--filmed-edges|--filmed-narrow|--filmed-switch-evidence|--filmed-word-evidence|--filmed-chroma-loose|--filmed-chroma-strict]");
   process.exit(2);
 }
 
-const rate = dense ? denseBattleRate : contrast ? 10 : 5;
-const filter = dense
+const rate = edges || narrow || switches || words || chroma ? 30 : dense ? denseBattleRate : contrast ? 10 : 5;
+const filter = chroma ? chromaFilter(chroma)
+  : words
+  ? "crop=485:32:171:342,format=gbrp,extractplanes=r,lut=y='clip((val-64)*2,0,255)',scale=1940:128:flags=lanczos,unsharp=5:5:1.6"
+  : switches
+  ? "scale=2040:225:flags=lanczos,unsharp=5:5:1.75"
+  : narrow
+  ? "scale=1930:112:flags=lanczos,unsharp=5:5:1.75"
+  : edges
+  ? "crop=674:78:94:319,format=gray,split[a][b];[b]gblur=sigma=2.3[blur];[a][blur]blend=all_expr='clip((A-B)*5+70,0,255)',scale=2022:234:flags=lanczos"
+  : dense
   ? "crop=670:64:96:338,format=gbrp,extractplanes=r,scale=2010:192:flags=lanczos,unsharp=5:5:1.3,lut=y='clip((val-90)*3,0,255)'"
   : contrast
     ? "crop=650:74:105:326,format=gray,scale=1950:222:flags=lanczos,unsharp=5:5:1.4,split[a][b];[b]lut=y='clip((val-125)*5,0,255)'[contrast];[a][contrast]vstack=2"
@@ -27,7 +41,7 @@ const filter = dense
 const folder = await mkdtemp(join(tmpdir(), "champions-battle-log-"));
 const source = { type: "file", label: basename(video) };
 const catalog = filmed ? JSON.parse(await readFile(new URL("./src/ocr-catalog.json", import.meta.url), "utf8")) : undefined;
-const reader = createBattleLogReader(filmed, catalog);
+const reader = createBattleLogReader(filmed, catalog, { approximate: filmed, eventKinds: switches || words || chroma ? [] : narrow ? ["move_observed"] : undefined });
 const observedAt = new Date().toISOString();
 const observations = [];
 const diagnostics = [];
@@ -44,7 +58,8 @@ try {
       "-an", "-f", "rawvideo", "pipe:1"
     ], { encoding: "buffer", maxBuffer: 512 * 1024 * 1024, windowsHide: true });
     selected = selectBattleSamples(stdout);
-    const graph = "[0:v:0]" + baseFilters + ",select='" + sampleSelectExpression(selected) + "'," + filter + "[ocr]";
+    const preselect = switches ? ",crop=680:75:94:324,format=gbrp,extractplanes=r,tmix=frames=5" : narrow ? ",crop=550:32:115:342,format=gbrp,extractplanes=r,tpad=stop_mode=clone:stop=4,tmedian=radius=2" : "";
+    const graph = "[0:v:0]" + baseFilters + preselect + ",select='" + sampleSelectExpression(selected) + "'," + filter + "[ocr]";
     const graphFile = join(folder, "ocr.ffgraph");
     await writeFile(graphFile, graph);
     filterArgs = ["-filter_complex_script", graphFile, "-map", "[ocr]", "-fps_mode", "passthrough"];
@@ -75,28 +90,31 @@ try {
 
     const expected = "frame-" + String(frameIndex + 1).padStart(8, "0");
     if (row.frame !== expected) throw new Error("OCR-rutorna saknas eller är i fel ordning.");
-    const mediaTimeSeconds = (selected ? selected[frameIndex] : frameIndex) / rate;
+        // The median straddles the displayed frame. Evidence is available once
+    // its rightmost source frame has entered the filter.
+    const mediaTimeSeconds = ((selected ? selected[frameIndex] : frameIndex) + (narrow ? 4 : 0)) / rate;
     frameIndex++;
     const { events, status } = reader.update(row.lines, mediaTimeSeconds);
-    diagnostics.push({ mediaTimeSeconds, status, lines: row.lines });
+    diagnostics.push({ mediaTimeSeconds, status, lines: row.lines, ...(switches ? { switchEvidence: true, switchSourceLabel: source.label } : {}), ...(words ? { shortMoveEvidence: true, shortSourceLabel: source.label } : {}), ...(chroma ? { chroma, chromaSourceLabel: source.label } : {}) });
     for (const event of events) {
       observations.push({
         contractVersion: "champions-observation/1", kind: "match_event", id: randomUUID(),
-        observedAt, source, mediaTimeSeconds, turn: { status: "unknown" }, confidence: filmed ? (event.actor ? 0.8 : 0.65) : 0.85,
+        observedAt, source, mediaTimeSeconds, turn: { status: "unknown" }, confidence: event.ocrCorrection || event.ocrContext ? 0.65 : filmed ? (event.actor ? 0.8 : 0.65) : 0.85,
         coverage: { frame: "partial", regions: { battle_log: "observed" } },
         event, provenance: { role: "input", fixture: false }
       });
     }
   }
   const [ocrStatus] = await exited;
-  if (ocrStatus !== 0 || !frameIndex || (selected && selected.length !== frameIndex)) throw new Error("Windows OCR slutfördes inte. " + stderr.trim());
+  if (ocrStatus !== 0 || !frameIndex) throw new Error("Windows OCR slutfördes inte. " + stderr.trim());
+  if (selected && selected.length !== frameIndex) throw new Error("Fel antal avlästa bildrutor: " + frameIndex + " av " + selected.length);
 
   const jsonl = rows => rows.map(row => JSON.stringify(row) + "\n").join("");
   await writeFile(prefix + "-diagnostik.jsonl", jsonl(diagnostics), { flag: "wx" });
   await writeFile(prefix + "-observationer.jsonl", jsonl(observations), { flag: "wx" });
   const counts = Object.groupBy(observations, row => row.event.name);
   console.log(JSON.stringify({
-    frames: frameIndex, fps: rate, lastMediaTimeSeconds: (selected ? selected.at(-1) : frameIndex - 1) / rate, language,
+    frames: frameIndex, fps: rate, lastMediaTimeSeconds: ((selected ? selected.at(-1) : frameIndex - 1) + (narrow ? 4 : 0)) / rate, language,
     events: Object.fromEntries(Object.entries(counts).map(([name, rows]) => [name, rows.length]))
   }));
 } finally {
@@ -105,4 +123,18 @@ try {
     if (recognizer.kill()) await closed;
   }
   await rm(folder, { recursive: true, force: true });
+}
+
+
+function chromaFilter(mode) {
+  // Suppress the saturated scenery behind the white battle-log lettering.
+  const minimum = "min(r(X,Y),min(g(X,Y),b(X,Y)))";
+  const maximum = "max(r(X,Y),max(g(X,Y),b(X,Y)))";
+  const strict = mode === "strict";
+  const crop = strict ? "crop=149:38:320:335" : "crop=184:38:284:334";
+  const brightness = strict ? "115)*4.5" : "86)*3.2";
+  const saturation = strict ? "2.7" : "1.35";
+  const white = "clip((" + minimum + "-" + brightness + "-(" + maximum + "-" + minimum + ")*" + saturation + ",0,255)";
+  return crop + ",format=gbrp,geq=r='" + white + "':g='" + white + "':b='" + white +
+    "',format=gray,scale=iw*5:ih*5:flags=lanczos,negate,pad=iw+24:ih+24:12:12:white";
 }

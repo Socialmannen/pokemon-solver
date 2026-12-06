@@ -14,10 +14,15 @@ function light([r, g, b]) {
   return Math.min(r, g, b) > 133 && Math.max(r, g, b) - Math.min(r, g, b) < 112;
 }
 
-function panel(read, [left, right, top, bottom], player) {
+function panel(read, [left, right, top, bottom], player, tinted = false) {
   const edge = (y) => {
     let count = 0;
-    for (let x = left; x < right; x += 2) count += Number(light(read(x, y)));
+    for (let x = left; x < right; x += 2) {
+      const color = read(x, y);
+      const [r, g, b] = color;
+      const selection = tinted && r > 115 && g > 145 && g > r * .98 && b < g * .85;
+      count += Number(light(color) || selection);
+    }
     return count * 2 / (right - left);
   };
   if (Math.max(edge(top - 1), edge(top), edge(top + 1), edge(top + 2)) < .61 ||
@@ -149,15 +154,20 @@ function measureFilmedBar(read, [left, right, center]) {
 }
 
 const alignedOffsets = [[0,0],[0,-1],[0,1],[-2,0],[2,0],[0,-2],[0,2]];
-const filmedOffsets = [...alignedOffsets, ...Array.from({ length: 12 }, (_, i) => i + 3)
-  .flatMap(y => [[0,-y],[0,y]])];
+const filmedOffsets = [...alignedOffsets, ...Array.from({ length: 27 }, (_, i) => i + 3)
+  .flatMap(y => [[0,-y],[0,y]]),
+  ...[-6, 6].flatMap(x => Array.from({ length: 25 }, (_, i) => [x, i * 2 - 24]))];
+
+const filmedPlayerOffsets = [...filmedOffsets, ...filmedOffsets.map(([x, y]) => [x, y, true])];
 
 export function inspectChampionsHp(getPixel, index, filmed = false) {
   const layout = layouts[index];
   const player = index < 2;
-  for (const [dx, dy] of filmed ? filmedOffsets : alignedOffsets) {
+  const candidates = filmed ? (player ? filmedPlayerOffsets : filmedOffsets) : alignedOffsets;
+
+  for (const [dx, dy, tinted] of candidates) {
     const read = dx || dy ? (x,y) => getPixel(x + dx, y + dy) : getPixel;
-    const type = panel(read, layout.header, player);
+    const type = panel(read, layout.header, player, tinted);
     if (!type) continue;
     const number = recognize(read, layout.number, "large");
     const suffix = player ? recognize(read, layout.suffix, "small") : percentMark(read, layout.suffix) ? "%" : null;
@@ -174,11 +184,29 @@ export function inspectChampionsHp(getPixel, index, filmed = false) {
 
 export function createHpConfirmation() {
   let lastTime = null, lastKey = "", count = 0;
+  const recentBars = [];
   return {
-    reset() { lastTime = null; lastKey = ""; count = 0; },
-    update(result, mediaTime) {
+    reset() { lastTime = null; lastKey = ""; count = 0; recentBars.length = 0; },
+    update(result, mediaTime, filmed = false) {
       if (lastTime !== null && mediaTime < lastTime) this.reset();
       if (result.status !== "observed") { this.reset(); return { ...result, stable: false }; }
+      if (filmed && result.method === "bar") {
+        if (lastTime !== null && mediaTime - lastTime > .18) recentBars.length = 0;
+        if (lastTime !== mediaTime) {
+          recentBars.push({ min: result.min, max: result.max });
+          if (recentBars.length > 3) recentBars.shift();
+          lastTime = mediaTime;
+        }
+        lastKey = "";
+        count = 0;
+        const lo = recentBars.map(row => row.min), hi = recentBars.map(row => row.max);
+        const mid = recentBars.map(row => (row.min + row.max) / 2);
+        const min = Math.min(...lo), max = Math.max(...hi);
+        const stable = recentBars.length === 3 && Math.max(...lo) <= Math.min(...hi) &&
+          Math.max(...mid) - Math.min(...mid) <= 8 && max - min <= 30;
+        return stable ? { ...result, min, max, stable } : { ...result, stable: false };
+      }
+      recentBars.length = 0;
       const key = result.readout ?? result.min + ":" + result.max;
       if (mediaTime !== lastTime) {
         count = key === lastKey ? count + 1 : 1;

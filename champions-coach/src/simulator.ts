@@ -4,11 +4,13 @@ import type { Position, SetHypothesis } from './types';
 
 export type Choice = { id: string; protocol: string; weight: number; policyPenalty?: number };
 export type SnapshotScenario = { setId: string; battle: unknown; opponentChoices?: Choice[] };
+export type ObservedHp = Record<Player, Array<{ min: number; max: number }>>;
 export type SearchInput = {
   player: Player; ownChoices?: Choice[]; scenarios: SnapshotScenario[];
   timeMs: number; nodeBudget: number; minSamples: number; seed: number;
   maxDepth?: number; tactical?: boolean; expectedFormat?: string; hypotheses?: SetHypothesis[];
   allowReserves?: boolean;
+  observedHp?: ObservedHp;
 };
 export type SearchRow = {
   ownPair: string; ownProtocol: string; opponentReply: string; replyProtocol: string;
@@ -43,7 +45,7 @@ function sideState(pokemonList: any[]): Position['p1'] {
   }) : ({ species: '', hp: 0, maxHp: 1, alive: false }));
 }
 
-function positionFromBattle(battle: Battle, allowReserves?: boolean): Position {
+export function positionFromBattle(battle: Battle, allowReserves?: boolean): Position {
   const reserveState = (side: any) => sideState(side.pokemon.filter((pokemon: any) => !side.active.includes(pokemon)));
   return {
     p1: sideState(battle.p1.active),
@@ -56,6 +58,11 @@ function positionFromBattle(battle: Battle, allowReserves?: boolean): Position {
       tailwindTurnsP2: battle.p2.sideConditions.tailwind?.duration ?? 0,
     },
   };
+}
+
+export function agreesWithHp(pokemon: { hp: number; maxhp: number }, bounds: { min: number; max: number }) {
+  return pokemon.maxhp > 0 && pokemon.hp * 100 >= bounds.min * pokemon.maxhp &&
+    pokemon.hp * 100 <= bounds.max * pokemon.maxhp;
 }
 
 function applyRequest(battle: Battle, p1: string, p2: string) {
@@ -133,11 +140,26 @@ export function searchOneTurn(input: SearchInput, setWeights: Map<string, number
         }
       }
     }
+    const ownRequest = battle[input.player].getRequestData();
+    const foe = otherSide(input.player);
+    if (input.observedHp) {
+      for (const player of ['p1', 'p2'] as const) {
+        if (!battle[player].active.every((pokemon: any, slot: number) =>
+          pokemon && input.observedHp?.[player][slot] && agreesWithHp(pokemon, input.observedHp[player][slot]!))) {
+          throw new Error('Snapshot disagrees with observed HP intervals: ' + scenario.setId);
+        }
+      }
+      for (const [slot, pokemon] of battle[input.player].active.entries()) {
+        const active = ownRequest.pokemon[battle[input.player].pokemon.indexOf(pokemon)];
+        active.condition = [input.observedHp[input.player][slot], pokemon.status, pokemon.fainted];
+      }
+    }
     const observation = JSON.stringify({
       turn: battle.turn,
-      own: battle[input.player].getRequestData(),
-      foe: battle[otherSide(input.player)].active.map((pokemon: any) => pokemon && [
-        pokemon.species.id, pokemon.getHealth().shared, pokemon.boosts,
+      own: ownRequest,
+      foe: battle[foe].active.map((pokemon: any, slot: number) => pokemon && [
+        pokemon.species.id, input.observedHp ? [input.observedHp[foe][slot], pokemon.status, pokemon.fainted] :
+          pokemon.getHealth().shared, pokemon.boosts,
       ]),
       weather: battle.field.weather,
       terrain: battle.field.terrain,

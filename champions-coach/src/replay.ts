@@ -14,7 +14,7 @@ type Confirmation = Identity & { recordId: string; confirmedTurn?: number } & (
   | { kind: 'hp-at-decision' }
   | { kind: 'speed-order'; comparedTo: Identity; context: 'unmodified-speed'; relation: 'before' | 'after' }
 );
-type ReplayRecord = {
+export type ReplayRecord = {
   contractVersion: typeof contractVersion;
   kind: 'screen_observation' | 'match_event';
   id: string;
@@ -27,7 +27,7 @@ type ReplayRecord = {
   matchId?: string;
   turn?: number;
   coverage: { frame: string; regions: Record<string, string>; missedCallbacks?: number };
-  observation?: { region: string; status: string; hpPercent?: Bounds; stable?: boolean };
+  observation?: { region: string; status: string; hpPercent?: Bounds; stable?: boolean; value?: unknown };
   fixtureVariant?: string;
   fixtureScenario?: string;
   oracle: boolean;
@@ -91,7 +91,7 @@ function parseRecord(value: unknown): ReplayRecord {
       if (max > 100) throw new Error('HP interval must stay between 0 and 100');
       hpPercent = { min, max };
     }
-    observation = { region: string(data.region), status: data.status, hpPercent, stable: data.stable === true };
+    observation = { region: string(data.region), status: data.status, hpPercent, stable: data.stable === true, value: data.value };
   } else {
     const event = object(row.event);
     string(event.name);
@@ -136,12 +136,12 @@ function parseConfirmation(value: unknown): Confirmation {
   throw new Error('Invalid typed replay confirmation');
 }
 
-function clearObservation(row: ReplayRecord, region: string): boolean {
+export function clearObservation(row: ReplayRecord, region: string): boolean {
   return row.coverage.frame === 'clear' && row.coverage.regions[region] === 'observed' &&
     (row.kind === 'match_event' || (row.observation?.region === region && row.observation.status === 'observed'));
 }
 
-export function prepareReplay(input: InputFile, jsonl: string, value: unknown) {
+export function readReplayWindow(jsonl: string, value: unknown) {
   const context = object(value);
   if (context.contractVersion !== contractVersion) throw new Error('Unsupported replay context version');
   const decisionAt = string(context.decisionAt);
@@ -151,18 +151,50 @@ export function prepareReplay(input: InputFile, jsonl: string, value: unknown) {
   if (mediaLimit !== undefined && (typeof mediaLimit !== 'number' || !Number.isFinite(mediaLimit) || mediaLimit < 0)) {
     throw new Error('Invalid decision media timestamp');
   }
-  const turn = integer(context.turn, 1);
   const selectedSource = source(context.source);
   const generation = context.generation === null ? null : integer(context.generation, 0);
-  if (!Array.isArray(context.confirmations)) throw new Error('Replay context requires confirmations (an array)');
-  const confirmations = context.confirmations.map(parseConfirmation);
-  const requireEvidence = context.requireEvidence === true;
-  if (requireEvidence && selectedSource.type === 'file' && mediaLimit === undefined) {
-    throw new Error('A strict file decision requires decisionMediaTimeSeconds');
-  }
   const fixture = context.fixture === undefined ? undefined : object(context.fixture);
   const scenarioKey = fixture && string(fixture.scenarioId);
   const variant = fixture && string(fixture.variant);
+  const rows = jsonl.split(/\r?\n/).flatMap((line, index) => {
+    if (!line.trim()) return [];
+    try { return [parseRecord(JSON.parse(line.trim()))]; }
+    catch (error) { throw new Error('Replay line ' + (index + 1) + ': ' + (error as Error).message); }
+  });
+  const inTime = (row: ReplayRecord) => row.time <= cutoff &&
+    (mediaLimit === undefined || (typeof row.mediaTimeSeconds === 'number' && row.mediaTimeSeconds <= mediaLimit));
+  const eligible = rows.filter(row => !row.oracle && inTime(row) &&
+    (!fixture || (row.fixtureScenario === scenarioKey && row.fixtureVariant === variant)));
+  // A file is an append-only export. The suffix after the last source or generation
+  // boundary belongs to the current take, even when a previous take reused its label.
+  const sameTake = (row: ReplayRecord) => sameSource(row.source, selectedSource) && row.generation === generation &&
+    (matchId === undefined || matchId === row.matchId);
+  const current = eligible.at(-1);
+  if (!current || !sameTake(current)) {
+    throw new Error('No current replay source/generation matches the declared decision context');
+  }
+  const highestGeneration = eligible.reduce((highest, row) => Math.max(highest, row.generation ?? -1), -1);
+  if (generation !== null && generation < highestGeneration) throw new Error('Replay decision context refers to a superseded generation');
+  let first = eligible.length - 1;
+  while (first > 0 && sameTake(eligible[first - 1]!)) first--;
+  const activeRows = eligible.slice(first);
+  const byId = new Map(activeRows.map(row => [row.id, row]));
+  if (byId.size !== activeRows.length) throw new Error('Duplicate replay record ID in the current take');
+  return { activeRows, byId, decisionAt, mediaLimit, matchId, source: selectedSource, generation,
+    fixture: fixture ? { scenarioId: scenarioKey, variant } : undefined,
+    filtered: { future: rows.filter(row => !row.oracle && !inTime(row)).length, oracle: rows.filter(row => row.oracle).length,
+      sourceOrGeneration: eligible.length - activeRows.length } };
+}
+
+export function prepareReplay(input: InputFile, jsonl: string, value: unknown) {
+  const context = object(value);
+  const turn = integer(context.turn, 1);
+  if (!Array.isArray(context.confirmations)) throw new Error('Replay context requires confirmations (an array)');
+  const confirmations = context.confirmations.map(parseConfirmation);
+  const requireEvidence = context.requireEvidence === true;
+  if (requireEvidence && source(context.source).type === 'file' && context.decisionMediaTimeSeconds === undefined) {
+    throw new Error('A strict file decision requires decisionMediaTimeSeconds');
+  }
   if (!input.search?.scenarios?.length || !input.opponentSets.some(set => set.weight > 0)) {
     throw new Error('Replay requires a saved Showdown decision state with explicit set scenarios');
   }
@@ -179,33 +211,11 @@ export function prepareReplay(input: InputFile, jsonl: string, value: unknown) {
     }
     return { scenario, battle };
   });
-  if (!battles.length) throw new Error('Replay has no available saved scenarios');
-
-  const rows = jsonl.split(/\r?\n/).flatMap((line, index) => {
-    if (!line.trim()) return [];
-    try { return [parseRecord(JSON.parse(line.trim()))]; }
-    catch (error) { throw new Error('Replay line ' + (index + 1) + ': ' + (error as Error).message); }
-  });
-  const inTime = (row: ReplayRecord) => row.time <= cutoff &&
-    (mediaLimit === undefined || (typeof row.mediaTimeSeconds === 'number' && row.mediaTimeSeconds <= mediaLimit));
-  const eligible = rows.filter(row => !row.oracle && inTime(row) && (matchId === undefined || matchId === row.matchId) &&
-    (!fixture || (row.fixtureScenario === scenarioKey && row.fixtureVariant === variant)));
-  // A file is an append-only export. The suffix after the last source or generation
-  // boundary belongs to the current take, even when a previous take reused its label.
-  const current = eligible.at(-1);
-  if (!current || !sameSource(current.source, selectedSource) || current.generation !== generation) {
-    throw new Error('No current replay source/generation matches the declared decision context');
-  }
-  const highestGeneration = eligible.reduce((highest, row) => Math.max(highest, row.generation ?? -1), -1);
-  if (generation !== null && generation < highestGeneration) throw new Error('Replay decision context refers to a superseded generation');
-  let first = eligible.length - 1;
-  while (first > 0 && sameSource(eligible[first - 1]!.source, selectedSource) && eligible[first - 1]!.generation === generation) first--;
-  const activeRows = eligible.slice(first);
+  const window = readReplayWindow(jsonl, value);
+  const { activeRows, byId, mediaLimit } = window;
   if (activeRows.some(row => row.turn !== undefined && row.turn > turn)) {
     throw new Error('Replay cutoff includes a later match turn than the saved decision');
   }
-  const byId = new Map(activeRows.map(row => [row.id, row]));
-  if (byId.size !== activeRows.length) throw new Error('Duplicate replay record ID in the current take');
 
   const evidence: Evidence[] = [];
   const applied: Confirmation[] = [];
@@ -287,13 +297,14 @@ export function prepareReplay(input: InputFile, jsonl: string, value: unknown) {
   return {
     input: { ...input, evidence: [...input.evidence, ...evidence], opponentSets: input.opponentSets.map(set =>
       ({ ...set, weight: set.weight * (scenarioLikelihoods.get(set.id) ?? 0) })) },
-    report: { contractVersion, decisionAt, decisionMediaTimeSeconds: mediaLimit, matchId, turn, source: selectedSource, generation,
-      fixture: fixture ? { scenarioId: scenarioKey, variant } : undefined,
+    report: { contractVersion, decisionAt: window.decisionAt, decisionMediaTimeSeconds: mediaLimit, matchId: window.matchId,
+      turn, source: window.source, generation: window.generation, fixture: window.fixture,
       replayRows: activeRows.map(row => ({ id: row.id, observedAt: row.observedAt, mediaTimeSeconds: row.mediaTimeSeconds,
-        turn: row.turn, kind: row.kind, confidence: row.confidence, coverage: row.coverage, observation: row.observation })),
+        turn: row.turn, kind: row.kind, confidence: row.confidence, coverage: row.coverage,
+        observation: row.observation && { region: row.observation.region, status: row.observation.status,
+          hpPercent: row.observation.hpPercent, stable: row.observation.stable } })),
       applied, ignored, speedEvidence, excludedScenarios: activeScenarios.map(row => row.setId).filter(id => !scenarioLikelihoods.get(id)),
-      filtered: { future: rows.filter(row => !row.oracle && !inTime(row)).length, oracle: rows.filter(row => row.oracle).length,
-        sourceOrGeneration: eligible.length - activeRows.length },
+      filtered: window.filtered,
     },
   };
 }

@@ -1,5 +1,8 @@
+import { corroboratedSwitches } from "./reconcile-switches.mjs";
+import { corroboratedShortMoves } from "./reconcile-short-moves.mjs";
+
 const key = value => value.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase();
-const eventKey = event => [event.name, event.action, event.move ?? event.item ?? event.subjects?.join(" and ")].map(v => v ? key(v) : "").join(":");
+const eventKey = event => [event.name, event.action, event.move ?? event.item ?? event.ability ?? event.subjects?.join(" and ")].map(v => v ? key(v) : "").join(":");
 
 function readMoveActor(line, move, names) {
   const match = /^(.*?)\s+used\s+(.+?)\s*[!.]*$/iu.exec(line.trim());
@@ -40,17 +43,29 @@ function corroborateActor(row, tracks, names) {
   };
 }
 
-export function reconcileBattleTracks(primary, supplemental, species) {
-  const names = new Map(species.map(name => [key(name), name]));
-  const tracks = [primary, supplemental];
-  const records = [...primary.observations, ...supplemental.observations];
+export function reconcileBattleTracks(primary, supplemental, catalog, ...additional) {
+  const names = new Map((Array.isArray(catalog) ? catalog : catalog.species).map(name => [key(name), name]));
+  const tracks = [primary, supplemental, ...additional];
+  const records = tracks.flatMap(track => track.observations);
   if (new Set(records.map(row => row.source?.type + ":" + row.source?.label)).size > 1 ||
       records.some(row => row.kind !== "match_event" || row.source?.type !== "file" || row.provenance?.role !== "input")) {
     throw new Error("The OCR tracks must contain automatic event observations from the same source.");
   }
+  const legacyTracks = tracks.map(track => ({ ...track, diagnostics: track.diagnostics.filter(row => !row.chroma) }));
+  const output = tracks.slice(1).reduce((rows, track) => mergeObservations(rows, track.observations), primary.observations);
+  const reviewedAt = records.map(row => row.observedAt).sort().at(-1);
+  const extraMoves = corroboratedShortMoves(tracks, output, catalog.moves);
+  return [...output, ...corroboratedSwitches(legacyTracks, output), ...extraMoves].map(row => {
+    if (!row.event.move || row.event.actor) return row;
+    const corrected = corroborateActor(row, tracks, names);
+    return corrected === row ? row : { ...corrected, observedAt: [row.observedAt, reviewedAt].sort().at(-1) };
+  }).sort((a,b)=>a.mediaTimeSeconds-b.mediaTimeSeconds);
+}
+
+function mergeObservations(previous, observations) {
   const paired = new Set();
-  const output = primary.observations.map(row => {
-    const match = supplemental.observations
+  const output = previous.map(row => {
+    const match = observations
       .map((candidate, i) => ({ candidate, i, distance: Math.abs(row.mediaTimeSeconds - candidate.mediaTimeSeconds) }))
       .filter(({candidate,i,distance}) => !paired.has(i) && distance <= .5 &&
         eventKey(candidate.event) === eventKey(row.event) &&
@@ -58,14 +73,12 @@ export function reconcileBattleTracks(primary, supplemental, species) {
       .sort((a,b)=>a.distance-b.distance)[0];
     if (!match) return row;
     paired.add(match.i);
+    if (Boolean(row.event.ocrCorrection) !== Boolean(match.candidate.event.ocrCorrection)) {
+      return row.event.ocrCorrection ? match.candidate : row;
+    }
     if (row.event.actor !== match.candidate.event.actor) return row.event.actor ? row : match.candidate;
     return row.mediaTimeSeconds <= match.candidate.mediaTimeSeconds ? row : match.candidate;
   });
-  output.push(...supplemental.observations.filter((_,i)=>!paired.has(i)));
-  const reviewedAt = records.map(row => row.observedAt).sort().at(-1);
-  return output.map(row => {
-    if (!row.event.move || row.event.actor) return row;
-    const corrected = corroborateActor(row, tracks, names);
-    return corrected === row ? row : { ...corrected, observedAt: reviewedAt };
-  }).sort((a,b)=>a.mediaTimeSeconds-b.mediaTimeSeconds);
+  output.push(...observations.filter((_,i)=>!paired.has(i)));
+  return output;
 }

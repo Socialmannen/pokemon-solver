@@ -32,7 +32,7 @@ const readPixel = (x, y) => {
 function processFrame() {
   const mediaTimeSeconds = frameIndex / rate;
   hpSlots.forEach((region, index) => {
-    const result = confirmations[index].update(inspectChampionsHp(readPixel, index, filmed), mediaTimeSeconds);
+    const result = confirmations[index].update(inspectChampionsHp(readPixel, index, filmed), mediaTimeSeconds, filmed);
     diagnostics.push(JSON.stringify({ frame: frameIndex, mediaTimeSeconds, region, ...result }));
     const readable = result.stable;
     const reason = result.reason ?? "unstable_frame";

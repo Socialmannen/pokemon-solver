@@ -78,6 +78,31 @@ Det sparade läget måste fortfarande skapas manuellt. Det behöver en verifiera
 
 För ett beslut som förutsätter avläst evidens kan replaykontexten ange `requireEvidence: true` och `decisionMediaTimeSeconds`. Då krävs att de listade bekräftelserna går att använda. En manuellt kontrollerad tur för en rad med okänd tur anges som `confirmedTurn` på bekräftelsen. En HP-rad måste gälla samma panel som den bekräftade platsen. För en batch som delar registreringstid stänger mediagränsen ute senare videorader. Ange även `matchId` när inspelningen har ett sådant.
 
+### Verifierade videobeslut
+
+```powershell
+bun run analyze -- --input model.json --replay observations.jsonl --replay-context cutoff.json --video-decision --json
+```
+
+Det här läget tar ett öppet dragval i dubblar. `cutoff.json` anger `contractVersion: "champions-observation/1"`, `decisionRecordId`, `matchId`, `generation`, `source`, `decisionAt` och för fil `decisionMediaTimeSeconds`. Turen hämtas från den valda raden. Ett eventuellt `turn` i kontexten måste stämma med raden. En senare tur, en ny dragbegäran eller en `move_request_closed` före gränsen gör den valda begäran inaktuell. Läsaren ska markera stängning vid dragbekräftelse eller när den öppna menyn försvinner. Ett saknat menyläge märks med okänd observation.
+
+Begäran är en `screen_observation` på känd tur med tydlig täckning i regionen `move_request`. Den ska vara observerad och stabil. `observation.value` innehåller följande verifierade uppgifter.
+
+- `contractVersion: "champions-move-decision/1"`, `phase: "move"` och `player: "p1"` eller `"p2"`.
+- `active.p1` och `active.p2` innehåller två objekt i platsordning. Varje objekt har `species`, `status` (tom sträng för frisk), `boosts` (`atk`, `def`, `spa`, `spd`, `spe`, `accuracy`, `evasion`) och `hpRecordId`. HP-raden ska gälla rätt panel, ha samma kända tur, komma före gränsen och innehålla ett stabilt `hpPercent`-intervall. HP-radens `observation.value.moveRequestId` refererar till begärans id.
+- `field` innehåller `weather` och `terrain` som Showdown-id:n (tom sträng när respektive effekt saknas), samt `trickRoomTurns`, `tailwindTurnsP1` och `tailwindTurnsP2` som verifierade återstående turer. Noll betyder att effekten saknas.
+- `ownChoices.slot1` och `ownChoices.slot2` innehåller vardera minst ett verifierat tillgängligt val med namn eller id i `move` och ett bekräftat `targetLoc`. Showdown-positionerna är 1 och 2 för motståndaren, −1 och −2 för egen sida, och 0 när målet väljs automatiskt. En avläst dragtext ska sakna en sådan post om tillgänglighet eller mål är osäkra.
+
+Adaptern avgränsar raderna till samma match, källa, generation och båda tidsgränserna. Villkoren kontrolleras mot Showdowns egna begäranden, PP, dragstatus och lagliga mål i varje kvarvarande scenario. Bara den gemensamma uppsättningen verifierade dragpar går till sökningen. Spelloggen och förhandsinlagda draglistor, utfall eller evidens i modellen används inte i detta läge. HP får ligga på olika exakta värden inom intervallet i olika scenarier. Fält som ännu inte syns används som hypoteser bara när det finns ett uttryckligt Showdown-scenario för dem.
+
+Senare turer kräver matchande `search.scenarios` vid samma beslut. På tur ett får modellen i stället ange `openingScenarios` med ett `setId` per positiv vikthypotes och `teams.p1` och `teams.p2` med `team` (sex fullständiga Showdown-set) och `picked` (fyra unika startindex i ordning). Då skapas öppningslägena med den pinnade simulatorn. Vikterna kommer från `opponentSets`. Om någon nödvändig observation saknas, inget scenario passar eller ett verifierat dragpar saknas blir utfallet `abstained`. Videosökningen föreslår bara vanliga dragpar som finns i begäran.
+
+Med `--json` redovisas adapterns `videoDecision.adapterMs` separat från motorns `search.elapsedMs`. Båda är lokala CPU-/väggklockmätningar för det steget och omfattar ingen OCR, filfångst eller väntan på en spelbild.
+
+För en inspelad öppning där menyn visar den första aktiva Pokémon före den andra kan användaren förbereda sitt eget fullständiga lag och plockordning. Ange `usePreparedOpeningTeam: true` och utelämna `ownChoices.slot2`. Detta gäller bara tur ett från `openingScenarios` med minst ett verifierat drag och mål på plats ett. Plats två härleds då från de gemensamma lagliga simulatorvalen. Spelarens egna uppgifter måste komma från spelarens lag före matchstart. Markera `observationMethod: "manual"` om någon har läst av raderna från inspelningen. Rapporten skiljer sådana rader och användarens lag från simulatorns scenarier.
+
+Vid tidsstyrd uppspelning kan samma CLI-anrop få `--video-publication-context now.json`. Efter sökningen läser CLI:t observationsloggen igen och kräver en ny tydlig, stabil `decision_phase`-rad för samma beslut med `observation.value: { "phase": "move", "moveRequestId": "…" }`. Kontexten innehåller aktualiserade väggklock- och filgränser. När menyn byts, exempelvis till `forced_switch` inom samma tur, ska avläsaren avsluta begäran eller skriva en ny fasrad. En senare fasrad som åter pekar på den gamla begäran återställer den inte.
+
 ### Speed och setstatistik
 
 En `speed-order`-bekräftelse knyter en jämförelse till en observerad `match_event` på beslutsturen. Den som granskat replayen behöver fastställa båda identiteterna, att båda tillhörde samma ordningsgrupp och att ordningen bestämdes av oförändrad Speed med en slumpad ordning vid lika Speed. För en Drizzle-jämförelse måste det exempelvis vara samma samtidiga inträde, båda förmågorna måste vara kända och den första regnaktiveringen måste gå att attribuera. Showdown kan visa bara väderkällan som satte regnet först.

@@ -38,6 +38,13 @@
         "actor": { "type": "string", "minLength": 1 },
         "move": { "type": "string", "minLength": 1 },
         "item": { "type": "string", "minLength": 1 },
+        "ability": { "type": "string", "minLength": 1 },
+        "ocrContext": { "const": "fragmented" },
+        "ocrCorrection": {
+          "type": "object", "required": ["read", "edits"],
+          "properties": { "read": { "type": "string" }, "edits": { "type": "integer", "minimum": 1 } },
+          "additionalProperties": false
+        },
         "subjects": { "type": "array", "minItems": 1, "maxItems": 2, "items": { "type": "string", "minLength": 1 } },
         "side": { "enum": ["player", "opponent"] },
         "trainer": { "type": "string", "minLength": 1 }

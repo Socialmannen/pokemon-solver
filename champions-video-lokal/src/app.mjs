@@ -609,7 +609,8 @@ function analyzeChampions(pixels, mediaTimeSeconds) {
     return pixels.subarray(index, index + 3);
   };
   latestSlots = hpSlots.map((region, index) => {
-    const result = confirmations[index].update(inspectChampionsHp(readPixel, index, $("filmedScreen").checked), mediaTimeSeconds);
+    const filmed = $("filmedScreen").checked;
+    const result = confirmations[index].update(inspectChampionsHp(readPixel, index, filmed), mediaTimeSeconds, filmed);
     const reading = { ...result, region, mediaTimeSeconds, presentedFrames: lastPresentedFrames };
     diagnostics.push({ generation, ...reading });
     return reading;
