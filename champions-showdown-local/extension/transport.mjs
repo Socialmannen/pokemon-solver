@@ -1,4 +1,5 @@
-import { captureAddress, origin, wireObservation } from './protocol.mjs';
+import { readStandardClient } from './standard-client.mjs';
+import { captureAddress, origin, publicCommands, version, wireObservation } from './protocol.mjs';
 
 export async function activeCapture(tabs, kind = 'saved') {
   const [before] = await tabs.query({ active: true, currentWindow: true });
@@ -29,4 +30,36 @@ export async function requestAdvice(input, fetcher = fetch) {
   const result = await response.json();
   if (!response.ok) throw new Error(result.error ?? 'Lokal analys misslyckades');
   return result;
+}
+
+export async function activeStandardClient(tabs, scripting) {
+  const [tab] = await tabs.query({ active: true, currentWindow: true });
+  const eligible = url => {
+    if (!url) return false;
+    const address = new URL(url);
+    return address.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(address.hostname);
+  };
+  if (!tab?.id || !eligible(tab.url)) throw new Error('Välj ett matchrum i den lokalt körda Showdown-klienten');
+  async function read() {
+    const [current] = await tabs.query({ active: true, currentWindow: true });
+    if (current?.id !== tab.id || !eligible(current.url) || current.url !== tab.url) {
+      throw new Error('Showdown-fliken ändrades under analysen');
+    }
+    const [frame] = await scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN',
+      func: readStandardClient, args: [publicCommands] });
+    const view = frame?.result;
+    if (!view || !frame.documentId) throw new Error('Inget öppet eget Showdown-val');
+    const source = { room: view.room, tab: 'standard-client', capture: 'standard-client' };
+    const cutoff = { turn: view.turn, through: view.lines.length, requestId: view.request.rqid };
+    const input = wireObservation({ version, source, cutoff, side: view.side, lines: view.lines,
+      own: { source, side: view.side, ...cutoff, request: view.request } }, { ...source, side: view.side, ...cutoff });
+    return { documentId: frame.documentId, input };
+  }
+  const opened = await read();
+  return { input: opened.input, verify: async () => {
+    const current = await read();
+    if (current.documentId !== opened.documentId || JSON.stringify(current.input) !== JSON.stringify(opened.input)) {
+      throw new Error('Showdown-beslutet ändrades under analysen');
+    }
+  } };
 }

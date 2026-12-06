@@ -38,7 +38,18 @@ bun run server.ts --model fixtures/move-model.json --local-room
 
 Öppna `http://127.0.0.1:48731/battle-coach?tab=capture-a&room=battle-local-regmd-1`. Klicka **Analysera lokalt matchrum** i tillägget. Använd `preview-model.json`, `move-model.json` eller `switch-model.json` för att starta den lokala simulatorn vid respektive beslut. Testläget använder första hypotesen och dess förhandsvalda historik för att driva ett separat Showdown-test. Motorn bedömer samtliga kompatibla modellhypoteser.
 
-Testfliken tar emot en observation från Showdowns normala åskådarekanal och den egna spelarsidans request. Tillägget kan bara läsa den aktiva loopback-fliken med rätt rum och flik-ID. Det gör en ny kontroll före visning och döljer rådet om tur, request, rum eller flik ändras medan popupen är öppen. HTTP-gränssnittet har inga spelkommandon. Inkoppling till den vanliga Showdown-webbklienten och validering mot externa rum återstår.
+Testfliken tar emot en observation från Showdowns normala åskådarekanal och den egna spelarsidans request. Tillägget kan bara läsa den aktiva loopback-fliken med rätt rum och flik-ID. Det gör en ny kontroll före visning och döljer rådet om tur, request, rum eller flik ändras medan popupen är öppen. HTTP-gränssnittet har inga spelkommandon. Den här simulatorfliken finns kvar som reserv tillsammans med filimport.
+
+## Lokal officiell Showdown-klient
+
+Öppna ett matchrum i en lokalt körd officiell Showdown-klient på loopback. Klicka **Analysera Showdown-klient** i popupen. Tillägget läser den egna sidans aktuella request och matchens synliga protokoll i det aktiva rummet. Resultatet binds till Chromium-dokumentet, rummet, turen och request-ID:t och kontrolleras före och efter sökningen. Popupen drar tillbaka råd om den öppna beslutspunkten försvinner. Motorservern behöver ett lokalt modellunderlag vars `source.room` är rums-ID:t och vars `source.tab` och `source.capture` båda är `standard-client`.
+
+`test/standard-client-browser.cjs` provar den officiella betaklienten mot en separat lokal WebSocket-fixture. Den öppnar två fiktiva rum och kontrollerar lagval, drag, tvingat byte, ändrad request, sent svar och frånkoppling. Den klassiska klientstrukturen har fixturetest. Externa rum och den fullständiga officiella serverns inloggnings- och matchflöden återstår.
+
+Bygg den [officiella Showdown-klienten](https://github.com/smogon/pokemon-showdown-client/tree/ce010f8d7c2a526368797e381a5be6b12f23a17b) med dess deklarerade beroenden och `node build`. Klientens `testclient-new.html` behöver också de statiska datafiler som den listar. Spara dem i klientens `play.pokemonshowdown.com/data`. Browserprovet blockerar nätanrop utanför loopback och kan använda lokala kopior för de absoluta dataadresserna. Med samma Playwright-inställningar som nedan:
+
+    $env:CHAMPIONS_OFFICIAL_CLIENT = '<sökväg till det byggda klientrepot>'
+    node test/standard-client-browser.cjs
 
 ## Avstängd lokal botliga
 

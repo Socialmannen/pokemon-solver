@@ -10,6 +10,8 @@ const commands = new Set((
   '-transform -formechange -mega -prepare -mustrecharge -singleturn -singlemove -hitcount -block -notarget'
 ).split(' '));
 
+export const publicCommands = [...commands];
+
 const fields = (value, keys) => Object.fromEntries(keys.filter(key => {
   const item = value?.[key];
   return typeof item === 'string' || typeof item === 'boolean' || (typeof item === 'number' && Number.isFinite(item));

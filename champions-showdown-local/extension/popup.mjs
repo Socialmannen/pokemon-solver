@@ -1,5 +1,5 @@
 import { publicProtocol } from './protocol.mjs';
-import { activeCapture, requestAdvice } from './transport.mjs';
+import { activeCapture, activeStandardClient, requestAdvice } from './transport.mjs';
 
 const result = document.querySelector('#result');
 let generation = 0;
@@ -52,7 +52,7 @@ function watch(token, verify) {
 
 function analyzeTab(kind) {
   return show(async token => {
-    const { input, verify } = await activeCapture(chrome.tabs, kind);
+    const { input, verify } = await (kind === 'standard' ? activeStandardClient(chrome.tabs, chrome.scripting) : activeCapture(chrome.tabs, kind));
     if (token !== generation) return {};
     watch(token, verify);
     const report = await requestAdvice(input);
@@ -63,6 +63,7 @@ function analyzeTab(kind) {
 
 document.querySelector('#from-tab').addEventListener('click', () => analyzeTab('saved'));
 document.querySelector('#from-room').addEventListener('click', () => analyzeTab('room'));
+document.querySelector('#from-client').addEventListener('click', () => analyzeTab('standard'));
 addEventListener('pagehide', () => stopWatching?.());
 
 document.querySelector('#from-file').addEventListener('submit', event => {

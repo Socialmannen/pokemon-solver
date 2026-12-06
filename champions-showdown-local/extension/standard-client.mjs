@@ -1,0 +1,78 @@
+// This function runs only in the explicitly selected tab. Keep it self-contained
+// so Chromium can execute it in the page's main world without adding a listener.
+export function readStandardClient(allowedCommands) {
+  if (location.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(location.hostname)) return null;
+  const modern = globalThis.PS?.room;
+  const classic = globalThis.app?.curRoom;
+  const room = modern ?? classic;
+  const connected = modern ? globalThis.PS.connection?.connected === true : globalThis.app?.socket?.readyState === 1;
+  if (!connected || !room || (modern && room.connected !== true) || !/^battle-[a-z0-9-]+$/.test(room.id)) return null;
+  const request = room.request;
+  const side = modern ? room.side?.id : room.side;
+  if (!['p1', 'p2'].includes(side) || request?.side?.id !== side || request.wait ||
+      !Number.isSafeInteger(request.rqid) || request.rqid < 0 || !Array.isArray(request.side.pokemon)) return null;
+
+  // A recommendation is a complete decision. Leave partially entered or
+  // already submitted decisions to the standard client's controls.
+  const choices = modern ? room.choices : room.choice;
+  if (choices?.waiting || choices?.serializedChoice || choices?.current?.move ||
+      choices?.choices?.some(choice => choice && choice !== 'pass') ||
+      (!modern && choices?.teamPreview?.slice?.(0, choices.count)?.some?.(Boolean))) return null;
+
+  const battle = room.battle;
+  const queue = battle?.stepQueue;
+  if (battle?.ended || !Array.isArray(queue) || !Number.isSafeInteger(battle.currentStep) ||
+      battle.currentStep < queue.length || queue.length > 15_000) return null;
+
+  const pick = (value, names) => Object.fromEntries(names.filter(name => ['string', 'number', 'boolean'].includes(typeof value?.[name]))
+    .map(name => [name, value[name]]));
+  const pokemon = request.side.pokemon.map(mon => ({
+    ...pick(mon, ['ident', 'details', 'condition', 'active', 'baseAbility', 'item', 'ability', 'commanding', 'reviving']),
+    ...(Array.isArray(mon.moves) ? { moves: mon.moves.filter(move => typeof move === 'string') } : {}),
+    ...(mon.stats ? { stats: pick(mon.stats, ['atk', 'def', 'spa', 'spd', 'spe']) } : {}),
+  }));
+  if (pokemon.some(mon => !mon.ident?.startsWith(side + ': '))) return null;
+  const own = { ...pick(request, ['rqid', 'teamPreview', 'maxTeamSize']), side: { id: side, pokemon } };
+  if (Array.isArray(request.forceSwitch)) own.forceSwitch = request.forceSwitch.map(flag => flag === true);
+  if (Array.isArray(request.active)) own.active = request.active.map(mon => mon && ({
+    ...pick(mon, ['trapped', 'maybeTrapped', 'maybeDisabled', 'canMegaEvo']),
+    moves: Array.isArray(mon.moves) ? mon.moves.map(move => pick(move, ['id', 'move', 'pp', 'maxpp', 'target', 'disabled'])) : [],
+  }));
+
+  const allowed = new Set(allowedCommands);
+  const visible = [];
+  const hp = (ident, value) => {
+    const match = /^(\d+)\/(\d+)(?: ([a-z]+))?$/.exec(value);
+    if (!match || !new RegExp('^' + side + '[ab]?: ').test(ident) || [100, 48].includes(Number(match[2]))) return value;
+    const current = Number(match[1]), maximum = Number(match[2]);
+    if (!maximum || current > maximum) return value;
+    const percentage = Math.max(1, Math.floor(current * 100 / maximum));
+    const color = percentage === 20 ? (current * 5 > maximum ? 'y' : 'r') :
+      percentage === 50 ? (current * 2 > maximum ? 'g' : 'y') : '';
+    return percentage + '/100' + color + (match[3] ? ' ' + match[3] : '');
+  };
+  for (let index = 0; index < queue.length; index++) {
+    let line = queue[index];
+    if (typeof line !== 'string' || line.length > 16_000) return null;
+    if (line.startsWith('|split|')) {
+      if (!/^\|split\|p[12]$/.test(line) || index + 2 >= queue.length) return null;
+      line = queue[index + 2];
+      index += 2;
+      if (typeof line !== 'string' || (line && !/^\|(?:switch|drag|replace|-damage|-heal|-sethp)\|/.test(line))) return null;
+    }
+    if (!line.startsWith('|')) continue;
+    const fields = line.split('|');
+    const command = fields[1];
+    if (!allowed.has(command)) continue;
+    const healthFields = ['switch', 'drag', 'replace'].includes(command) ? [[2, 4]] :
+      ['-damage', '-heal', '-sethp'].includes(command) ? [[2, 3]] : [];
+    if (command === '-sethp' && /^p[12][ab]?: /.test(fields[4])) healthFields.push([4, 5]);
+    for (const [actor, index] of healthFields) {
+      fields[index] = hp(fields[actor], fields[index]);
+      if (!/^(0|\d+\/(?:100|48)[gyr]?)(?: [a-z]+)?$/.test(fields[index])) return null;
+    }
+    visible.push(fields.join('|'));
+  }
+  const turn = Number(visible.findLast(line => line.startsWith('|turn|'))?.slice(6) ?? 0);
+  return { room: room.id, side, turn, lines: visible, request: own };
+}

@@ -1,0 +1,71 @@
+import { expect, test } from 'bun:test';
+import { readStandardClient } from '../extension/standard-client.mjs';
+import { activeStandardClient } from '../extension/transport.mjs';
+import { publicCommands, publicProtocol } from '../extension/protocol.mjs';
+import { threeFixtures } from './fixtures';
+
+const { frames } = threeFixtures();
+const roomId = 'battle-invented-standard-1';
+const url = 'http://127.0.0.1:48733/testclient-new.html';
+function room(index: number) {
+  const snapshot = frames[index]!.observation;
+  const queue = structuredClone(snapshot.lines);
+  return { id: roomId, connected: true, side: { id: snapshot.side }, choices: { choices: [] as string[] },
+    request: { ...structuredClone(snapshot.own.request), rqid: index + 1 },
+    battle: { stepQueue: queue, currentStep: queue.length, ended: false } };
+}
+
+test('standard client reads preview, move and forced switch from just the selected room', () => {
+  const get = Function('location', 'globalThis', 'return (' + readStandardClient.toString() + ')') as any;
+  const read = get(new URL(url), { PS: {
+    get rooms() { throw new Error('Must never read any other room'); },
+    get room() { return this.selected; }, selected: room(0), connection: { connected: true },
+  } });
+  expect(read(publicCommands).request.teamPreview).toBe(true);
+  for (const index of [0, 1, 2]) {
+    const selected = room(index);
+    const current = get(new URL(url), { PS: { room: selected, connection: { connected: true } } })(publicCommands);
+    expect(current.lines).toEqual(publicProtocol(frames[index]!.observation.lines));
+    expect(current.request.side.id).toBe('p1');
+    expect(current.request.rqid).toBe(index + 1);
+    expect(Boolean(current.request.forceSwitch)).toBe(index === 2);
+  }
+
+  const selected = room(1);
+  selected.battle.stepQueue.push('|split|p2', '|-damage|p2a: Invented Creature|123/247',
+    '|-damage|p2a: Invented Creature|49/100', '|-damage|p1a: Invented Creature|26/129');
+  selected.battle.currentStep = selected.battle.stepQueue.length;
+  const inspect = get(new URL(url), { PS: { room: selected, connection: { connected: true } } });
+  const observed = inspect(publicCommands);
+  expect(observed.lines.at(-1)).toBe('|-damage|p1a: Invented Creature|20/100y');
+  expect(JSON.stringify(observed)).not.toContain('123/247');
+  expect(inspect(publicCommands)?.room).toBe(roomId);
+  expect(get(new URL(url), { PS: { room: selected, connection: { connected: false } } })(publicCommands)).toBeNull();
+  selected.choices.choices.push('move 1');
+  expect(inspect(publicCommands)).toBeNull();
+
+  const old = room(0);
+  expect(get(new URL(url), { app: { curRoom: { ...old, side: 'p1' }, socket: { readyState: 1 } } })(publicCommands).room).toBe(roomId);
+});
+
+test('same-page room changes, new requests, navigation and disconnect invalidate late standard results', async () => {
+  const snapshot = frames[1]!.observation;
+  const tab = { id: 6, url };
+  const view = { room: roomId, side: 'p1', turn: snapshot.cutoff.turn,
+    lines: publicProtocol(snapshot.lines), request: { ...snapshot.own.request, rqid: 4 } };
+  let frame = { documentId: 'invented-document', result: view as typeof view | null };
+  const tabs = { query: async () => [tab] };
+  const scripting = { executeScript: async () => [frame] };
+  const active = await activeStandardClient(tabs, scripting);
+  await active.verify();
+  frame = { ...frame, result: { ...view, room: 'battle-invented-standard-2' } };
+  await expect(active.verify()).rejects.toThrow('Showdown-beslutet ändrades');
+  frame = { ...frame, result: { ...view, request: { ...view.request, rqid: 5 } } };
+  await expect(active.verify()).rejects.toThrow('Showdown-beslutet ändrades');
+  frame = { documentId: 'new-document', result: view };
+  await expect(active.verify()).rejects.toThrow('Showdown-beslutet ändrades');
+  frame = { documentId: 'invented-document', result: null };
+  await expect(active.verify()).rejects.toThrow('Inget öppet eget');
+  tab.url = 'https://play.pokemonshowdown.com/';
+  await expect(activeStandardClient(tabs, scripting)).rejects.toThrow('lokalt');
+});
