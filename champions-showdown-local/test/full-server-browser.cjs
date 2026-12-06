@@ -107,6 +107,7 @@ async function main() {
       const model = JSON.parse(await readFile(join(root, 'fixtures', phase + '-model.json'), 'utf8'));
       model.own.find(set => set.species === 'Incineroar').moves[0] = 'Parting Shot';
       model.own.find(set => set.species === 'Gholdengo').moves[0] = 'Nasty Plot';
+      model.own.find(set => set.species === 'Gholdengo').moves[3] = 'Steel Beam';
       // Distinct speeds allow a stable test of the full public order.
       for (const row of model.hypotheses) {
         const lead = row.opponent.find(set => set.species === 'Incineroar');
@@ -206,7 +207,8 @@ async function main() {
       await send(p1, '/choose team 2143|' + first.rqid, first.room);
       await send(p2, '/choose team 2156', first.room);
       const one = await decision(p1, 'move');
-      await send(p1, '/choose ' + (knockout ? 'move 3 1, move 1' : 'move 4, move 2') + '|' + one.rqid, one.room);
+      // Steel Beam recoil and Night Shade make the knockout independent of a damage roll.
+      await send(p1, '/choose ' + (knockout ? 'move 3 1, move 4 1' : 'move 4, move 2') + '|' + one.rqid, one.room);
       await send(p2, '/choose ' + (knockout ? 'move 4, move 1 2' : 'move 4, move 2'), one.room);
       await p1.waitForFunction(id => globalThis.PS.room.request?.rqid > id, one.rqid, { timeout: 7000 });
       const two = await decision(p1, 'move');
@@ -222,7 +224,7 @@ async function main() {
         assert.equal(rejected.recommendation, undefined);
       });
       await send(p1, '/choose ' + (knockout ? 'move 4, move 3 2' : 'move 1 1, move 1') + '|' + two.rqid, two.room);
-      await send(p2, '/choose ' + (knockout ? 'move 2, move 3 2' : 'move 2, move 1 1'), two.room);
+      await send(p2, '/choose ' + (knockout ? 'move 2, move 1 2' : 'move 2, move 1 1'), two.room);
       const replacement = await decision(p1, 'switch');
       const switched = await coach('move', async ({ result, observation }) => {
         assert.equal(observation.cutoff.turn, 2);
