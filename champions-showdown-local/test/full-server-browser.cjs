@@ -67,10 +67,11 @@ async function analyze(popup, page) {
   const reply = popup.waitForResponse(response => response.url() === coachUrl, { timeout: 20000 });
   await popup.locator('#from-client').evaluate(button => button.click());
   const observation = (await sent).postDataJSON().observation;
+  const expected = (await sent).postDataJSON().expected;
   const result = await (await reply).json();
   await popup.waitForFunction(() => document.querySelector('#result').textContent &&
     !document.querySelector('#result').textContent.startsWith('Analyserar lokalt'), null, { timeout: 8000 });
-  return { result, observation };
+  return { result, observation, expected };
 }
 
 async function main() {
@@ -120,11 +121,11 @@ async function main() {
     const first = await decision(p1, 'team');
     console.log(JSON.stringify({ fullServer: true, stage: 'team', rqid: first.rqid }));
 
-    async function coach(phase, prepared, check) {
+    async function coach(phase, check) {
       const model = await fixture(phase);
       model.source = { room: first.room, tab: 'standard-client', capture: 'standard-client' };
       if (first.side !== model.side) throw Error('The synthetic challenger must be the first side');
-      if (!prepared) for (const hypothesis of model.hypotheses) {
+      for (const hypothesis of model.hypotheses) {
         delete hypothesis.seed;
         delete hypothesis.history;
       }
@@ -133,7 +134,7 @@ async function main() {
       const close = await start('bun', 'server.ts', ['--model', filename], 'Local coach listening');
       try {
         const report = await analyze(popup, p1);
-        console.log(JSON.stringify({ phase, prepared, status: report.result.status,
+        console.log(JSON.stringify({ phase, modelBasis: report.result.modelBasis, status: report.result.status,
           phaseReported: report.result.phase, cutoff: report.observation.cutoff, advice: Boolean(report.result.recommendation) }));
         if (check) await check(report);
         return report.result;
@@ -142,16 +143,23 @@ async function main() {
       }
     }
 
-    const previewAdvice = await coach('preview', false);
+    const previewAdvice = await coach('preview');
     assert.equal(previewAdvice.status, 'complete');
-    // Both synthetic players deliberately pick the prepared four. The coach never submits a choice.
-    await send(p1, '/choose team 1234|' + first.rqid, first.room);
-    await send(p2, '/choose team 1234', first.room);
+    // Only the synthetic players know these picks. The coach never submits a choice.
+    await send(p1, '/choose team 2143|' + first.rqid, first.room);
+    await send(p2, '/choose team 2156', first.room);
     const move = await decision(p1, 'move');
-    const unpreparedMove = await coach('move', false);
-    assert.equal(unpreparedMove.status, 'model-required');
-    const preparedMove = await coach('move', true, async ({ result }) => {
-      assert.equal(result.status, 'complete');
+    const openingMove = await coach('move', async ({ result, observation, expected }) => {
+      assert.equal(result.status, 'complete', result.reason);
+      assert.equal(result.modelBasis, 'observed-opening');
+      assert.ok(result.compatible >= 6, 'All six hidden reserve pairs should be represented');
+      const incomplete = { ...observation, lines: observation.lines.map(line =>
+        line.startsWith('|switch|p2a:') ? '' : line) };
+      assert.notDeepEqual(incomplete.lines, observation.lines);
+      const rejected = await fetch(coachUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ observation: incomplete, expected }) }).then(response => response.json());
+      assert.equal(rejected.status, 'unmatched');
+      assert.equal(rejected.recommendation, undefined);
       const sent = popup.waitForRequest(request => request.url() === coachUrl && request.method() === 'POST', { timeout: 7000 });
       const reply = popup.waitForResponse(response => response.url() === coachUrl, { timeout: 20000 });
       await popup.locator('#from-client').evaluate(button => button.click());
@@ -165,8 +173,8 @@ async function main() {
       console.log(JSON.stringify({ acceptedSyntheticChoice: true, staleReplyHidden: true, nextRqId:
         await p1.evaluate(() => globalThis.PS.room.request.rqid) }));
     });
-    console.log(JSON.stringify({ seedlessPreview: previewAdvice.status, unpreparedMove: unpreparedMove.status,
-      preparedMove: preparedMove.status }));
+    console.log(JSON.stringify({ seedlessPreview: previewAdvice.status, seedlessOpening: openingMove.status,
+      compatibleScenarios: openingMove.compatible, incompleteOpeningRejected: true }));
   } finally {
     await browser?.close();
     for (const close of stop.reverse()) await close();

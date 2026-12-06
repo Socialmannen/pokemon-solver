@@ -10,17 +10,17 @@ import { format, ownRequest, publicProtocol, readObservation, version } from './
 export const formatid = 'gen9championsvgc2026regmd';
 export const revision = '7aa073fb2e466ad984fa24619312f87e42543a46';
 export type Side = 'p1' | 'p2';
-export type Set = PreviewInput['own'][number] & { gender?: 'M' | 'F' | 'N' };
+export type Set = PreviewInput['own'][number] & { gender?: 'M' | 'F' | 'N'; name?: string };
 export type Source = { room: string; tab: string; capture: string };
 type Step = Partial<Record<Side, string>>;
-export type Scenario = {
-  id: string; weight: number; opponent: Set[];
+type Hypothesis = { id: string; weight: number; opponent: Set[] } & Partial<{
   seed: [number, number, number, number];
   history: Step[];
-};
+}>;
+export type Scenario = Required<Hypothesis>;
 export type Model = {
   version: typeof version; revision: string; provenance: 'model-hypotheses'; source: Source;
-  side: Side; own: Set[]; hypotheses: Scenario[];
+  side: Side; own: Set[]; hypotheses: Hypothesis[];
 };
 export const sides = ['p1', 'p2'] as const;
 export const other = (side: Side): Side => side === 'p1' ? 'p2' : 'p1';
@@ -76,6 +76,52 @@ function equal(left: unknown, right: unknown) {
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
+type Observation = ReturnType<typeof readObservation>;
+
+function openingBattles(side: Side, own: Set[], opponent: Set[], observation: Observation) {
+  const pokemon = observation.request?.side.pokemon;
+  const foe = other(side);
+  const events = observation.events;
+  const startIndex = events.indexOf('|start');
+  const switches = events.slice(startIndex + 1).filter(line => line.startsWith('|switch|'));
+  if (startIndex < 0 || switches.length !== 4 || pokemon?.length !== 4 ||
+      new Set(switches.map(line => line.split('|')[2]?.slice(0, 3))).size !== 4) return [];
+
+  function locate(team: Set[], details: unknown) {
+    if (typeof details !== 'string') return -1;
+    const normalize = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const species = normalize(details.split(',')[0]!);
+    const matches = team.flatMap((set, index) => normalize(set.species) === species ? [index] : []);
+    return matches.length === 1 ? matches[0]! : -1;
+  }
+
+  const ownOrder = pokemon.map(mon => locate(own, mon.details));
+  if (ownOrder.includes(-1) || new Set(ownOrder).size !== 4 ||
+      pokemon.some((mon, slot) => mon.active !== (slot < 2))) return [];
+  const foeLeads = ['a', 'b'].map(slot => switches.find(line => line.startsWith('|switch|' + foe + slot + ': '))?.split('|'));
+  const foeOrder = foeLeads.map(line => locate(opponent, line?.[3]));
+  if (foeOrder.includes(-1) || new Set(foeOrder).size !== 2) return [];
+
+  const withOwnNames = own.map((set, index) => {
+    const mon = pokemon[ownOrder.indexOf(index)];
+    return mon ? { ...set, name: String(mon.ident).slice(4) } : set;
+  });
+  const withFoeNames = opponent.map((set, index) => {
+    const line = foeLeads[foeOrder.indexOf(index)];
+    return line?.[2] ? { ...set, name: line[2].slice(5) } : set;
+  });
+  const reserves = opponent.flatMap((_, index) => foeOrder.includes(index) ? [] : [index]);
+  // All possible reserve pairs start with equal weight within this hypothesis.
+  return reserves.flatMap((a, index) => reserves.slice(index + 1).map(b => {
+    const yours = 'team ' + ownOrder.map(slot => slot + 1).join('');
+    const theirs = 'team ' + [...foeOrder, a, b].map(slot => slot + 1).join('');
+    // This is our simulator seed. There is no match seed in the input.
+    const battle = start(withOwnNames, withFoeNames, side, [1, 2, 3, 4]);
+    applyStep(battle, { [side]: yours, [foe]: theirs });
+    return { battle, reserves: [a, b] };
+  }));
+}
+
 export function recommend(model: Model, raw: unknown, context: Parameters<typeof readObservation>[1]) {
   if (model.version !== version || model.revision !== revision || model.provenance !== 'model-hypotheses' ||
       sides.every(side => model.side !== side) || !Array.isArray(model.own) || model.own.length !== 6 ||
@@ -103,24 +149,32 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
     const [, event, side, details] = line.split('|');
     return event === 'poke' && side === other(model.side) ? [details.split(',')[0]] : [];
   });
-  const hasReplay = (hypothesis: Scenario) => Array.isArray(hypothesis.seed) && Array.isArray(hypothesis.history);
-  if (phase !== 'teampreview' && !model.hypotheses.some(hasReplay)) {
+  const hasReplay = (hypothesis: Hypothesis): hypothesis is Scenario =>
+    Array.isArray(hypothesis.seed) && Array.isArray(hypothesis.history);
+  const observedOpening = phase === 'move' && cutoff.turn === 1 && !model.hypotheses.some(hasReplay);
+  if (!observedOpening && phase !== 'teampreview' && !model.hypotheses.some(hasReplay)) {
     return { status: 'model-required', reason: 'Drag och byten kräver simuleringsseed och valhistorik i en kompatibel hypotes', cutoff };
   }
   const observedOwn = observedGenders(model.own, model.side, observation.events);
   const compatible = model.hypotheses.flatMap(hypothesis => {
-    if (phase !== 'teampreview' && !hasReplay(hypothesis)) return [];
     const observedHypothesis = { ...hypothesis, opponent: observedGenders(hypothesis.opponent, other(model.side), observation.events) };
-    const recreate = (own: Set[], scenario: Scenario) => phase === 'teampreview'
-      ? start(own, scenario.opponent, model.side, [1, 2, 3, 4])
-      : modelBattle({ ...model, own }, scenario);
     const matches = (battle: Battle) => !battle.ended && battle.turn === cutoff.turn && battle[model.side].requestState === phase &&
       equal(publicProtocol(publicLog(battle)), observation.events) &&
       (!request || equal(ownRequest(battle[model.side].activeRequest, model.side), request));
-    // Keep the original RNG draws in saved demonstrations when they already
-    // match. For a real first request, the preview exposes assigned genders.
-    const original = phase !== 'teampreview' ? recreate(model.own, hypothesis) : undefined;
-    const battle = original && matches(original) ? original : recreate(observedOwn, observedHypothesis);
+    if (observedOpening) {
+      const openings = openingBattles(model.side, observedOwn, observedHypothesis.opponent, observation);
+      return openings.filter(({ battle }) => matches(battle)).map(({ battle, reserves }) => ({ battle,
+        hypothesis: { ...observedHypothesis, id: JSON.stringify([hypothesis.id, ...reserves]),
+          weight: hypothesis.weight / openings.length } }));
+    }
+    if (phase === 'teampreview') {
+      const battle = start(observedOwn, observedHypothesis.opponent, model.side, [1, 2, 3, 4]);
+      return matches(battle) ? [{ hypothesis: observedHypothesis, battle }] : [];
+    }
+    if (!hasReplay(hypothesis)) return [];
+    const original = modelBattle(model, hypothesis);
+    if (matches(original)) return [{ hypothesis: observedHypothesis, battle: original }];
+    const battle = modelBattle({ ...model, own: observedOwn }, { ...hypothesis, opponent: observedHypothesis.opponent });
     return matches(battle) ? [{ hypothesis: observedHypothesis, battle }] : [];
   });
   if (!compatible.length) return { status: 'unmatched', reason: 'Ingen lokal hypotes matchar den offentliga loggen och din request', cutoff };
@@ -129,12 +183,22 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
       hypotheses: compatible.map(({ hypothesis }) => ({ id: hypothesis.id, weight: hypothesis.weight, team: hypothesis.opponent })) });
     return { status: 'complete', format, phase, cutoff, compatible: compatible.length, recommendation: ranking.best };
   }
-  const shortlist = (battle: Battle, side: Side) => enumerateChoices(battle, side, true, true)
+  // Preserve samples in every compatible scenario as the number of possible benches grows.
+  const maxPairs = observedOpening ? Math.max(2, Math.min(6, Math.floor(Math.sqrt(200 / compatible.length)))) : 12;
+  const ownLegal = observedOpening ? compatible.map(({ battle }) =>
+    new Set(enumerateChoices(battle, model.side, true).map(choice => choice.protocol))) : [];
+  const shortlist = (battle: Battle, side: Side) => enumerateChoices(battle, side, true, !observedOpening || side !== model.side)
+    .filter(choice => side !== model.side || !observedOpening ||
+      (choice.protocol.split(', ').every(action => action.startsWith('move ')) &&
+        ownLegal.every(legal => legal.has(choice.protocol))))
     .sort((a, b) => (a.policyPenalty ?? 0) - (b.policyPenalty ?? 0) || b.weight - a.weight || a.protocol.localeCompare(b.protocol))
-    .slice(0, 12);
+    .slice(0, maxPairs);
   const scenarios = compatible.map(({ hypothesis, battle }) => ({ setId: hypothesis.id, battle: battle.toJSON(),
     opponentChoices: phase === 'move' ? shortlist(battle, other(model.side)) : undefined }));
   const ownChoices = phase === 'move' ? shortlist(compatible[0]!.battle, model.side) : undefined;
+  if (observedOpening && (!ownChoices?.length || scenarios.some(scenario => !scenario.opponentChoices?.length))) {
+    return { status: 'unmatched', reason: 'Lagliga dragpar kunde inte verifieras i alla kompatibla öppningslägen', cutoff };
+  }
   const total = compatible.reduce((sum, { hypothesis }) => sum + hypothesis.weight, 0);
   const weights = new Map(compatible.map(({ hypothesis }) => [hypothesis.id, hypothesis.weight / total]));
   const branchCount = ownChoices ? ownChoices.length * scenarios.reduce((sum, scenario) =>
@@ -146,9 +210,10 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
   const search = searchOneTurn({ player: model.side, scenarios, ownChoices, expectedFormat: formatid, allowReserves: true,
     maxDepth: 1, minSamples: 2, nodeBudget: Math.max(24, branchCount * 5), timeMs: 8_000, seed: 116 }, weights, evaluatePosition);
   const best = search.minimumSamplesComplete ? rankCandidates(search.rows).robust[0] : null;
-  if (!best?.protocol) return { status: 'incomplete', reason: 'Sökbudgeten räckte inte till alla lagliga svar', cutoff };
+  if (!best?.protocol) return { status: 'incomplete', reason: 'Sökbudgeten räckte inte till motdragen i kortlistan', cutoff };
   return { status: 'complete', format, phase, cutoff, compatible: compatible.length,
     recommendation: { protocol: best.protocol, label: best.ownPair, heuristic: best.value },
     coverage: { scope: ownChoices ? 'shortlisted-move-pairs' : 'enumerated-forced-replacements',
-      maxPairsPerSide: ownChoices ? 12 : null, samplesPerBranch: search.samplesPerBranch, totalBranches: search.totalBranches } };
+      maxPairsPerSide: ownChoices ? maxPairs : null, samplesPerBranch: search.samplesPerBranch, totalBranches: search.totalBranches },
+    ...(observedOpening ? { modelBasis: 'observed-opening' } : {}) };
 }

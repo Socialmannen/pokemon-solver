@@ -17,7 +17,9 @@ async function show(operation) {
       recommendation.leads ? 'Leads  ' + recommendation.leads.join(' + ') : '',
       recommendation.reserves ? 'Reserver  ' + recommendation.reserves.join(' + ') : '',
       'Tur ' + report.cutoff.turn + ' · ' + report.compatible + ' kompatibla hypoteser',
-      report.coverage?.scope === 'shortlisted-move-pairs' ? 'Upp till 12 föreslagna dragpar per sida.' : '',
+      report.modelBasis === 'observed-opening' ? 'Tur ett utifrån synlig öppning. Motståndarens set och reserver är hypoteser.' : '',
+      report.coverage?.scope === 'shortlisted-move-pairs'
+        ? 'Upp till ' + report.coverage.maxPairsPerSide + ' föreslagna dragpar per sida.' : '',
     ].filter(Boolean).join('\n') : report.reason;
   } catch (error) {
     if (token === generation) result.textContent = error.message;

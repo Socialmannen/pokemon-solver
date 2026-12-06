@@ -6,7 +6,9 @@ const requestPrefix = '|request|';
 
 export async function openLocalRoom(model: Model) {
   const hypothesis = model.hypotheses[0];
-  if (!hypothesis || !['p1', 'p2'].includes(model.side)) throw new Error('Lokalt test kräver en egen sida och en modell');
+  if (!hypothesis?.seed || !hypothesis.history || !['p1', 'p2'].includes(model.side)) {
+    throw new Error('Det förberedda simulatorrummet kräver egen sida, seed och valhistorik');
+  }
   const stream = new BattleStream({ keepAlive: true });
   const channels = getPlayerStreams(stream);
   const source: Source = model.source;
