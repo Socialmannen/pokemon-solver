@@ -4,7 +4,6 @@ import { officialCapture, officialFormatId, readObservation, wireObservation } f
 import { importTrainingTeam, trainingCatalog, trainingModel } from './training-profile';
 
 const hostname = '127.0.0.1';
-const port = 48731;
 const args = Bun.argv.slice(2);
 const inspectOnly = args.includes('--inspect-only');
 const officialTraining = args.includes('--official-training');
@@ -18,7 +17,11 @@ function value(flag: string) {
 const modelPath = value('--model');
 const teamPath = value('--team');
 const catalogPath = value('--opponents');
-if (inspectOnly ? args.length !== 1 : (!modelPath && !officialTraining) ||
+const portValue = value('--port');
+const port = portValue === undefined ? 48731 : Number(portValue);
+if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Ogiltig lokal port');
+if (inspectOnly ? modelPath || teamPath || catalogPath || officialTraining ||
+    args.length !== (portValue === undefined ? 1 : 3) : (!modelPath && !officialTraining) ||
     ((teamPath || catalogPath) && (!officialTraining || modelPath))) {
   throw new Error('Usage: bun run server.ts --inspect-only | --official-training [--team team.txt] [--opponents catalog.json] | --model model.json [--official-training] [--capture observation.json] [--local-room]');
 }
@@ -36,9 +39,9 @@ const room = model && args.includes('--local-room') ? await openLocalRoom(model)
 const reply = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
 const officialRoom = new RegExp('^battle-' + officialFormatId + '-[0-9]+(?:-[a-z0-9]+pw)?$');
 
-const server = Bun.serve({ hostname, port, maxRequestBodySize: 2 * 1024 * 1024, async fetch(request) {
+const server = Bun.serve({ hostname, port, maxRequestBodySize: 2 * 1024 * 1024, async fetch(request, running) {
   const url = new URL(request.url);
-  if (url.hostname !== hostname || url.port !== String(port)) return new Response(null, { status: 403 });
+  if (url.hostname !== hostname || Number(url.port || 80) !== running.port) return new Response(null, { status: 403 });
   if (request.method === 'GET' && url.pathname === '/capture' && capture && url.searchParams.get('tab') === model?.source.tab) {
     const data = JSON.stringify(capture).replace(/</g, '\\u003c');
     return new Response('<!doctype html><html lang="sv"><meta charset="utf-8"><title>Lokal Showdown-inspelning</title>' +
@@ -119,4 +122,4 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     await room?.close();
   });
 }
-console.log('Local coach listening at http://' + hostname + ':' + port);
+console.log('Local coach listening at http://' + hostname + ':' + server.port);

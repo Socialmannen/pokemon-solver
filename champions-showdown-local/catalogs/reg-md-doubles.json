@@ -1,0 +1,89 @@
+{
+  "format": "[Gen 9 Champions] VGC 2026 Reg M-D",
+  "dataSource": {
+    "name": "Local Reg M-D doubles hypotheses",
+    "weightBasis": "model-assumption"
+  },
+  "opponentSets": [
+    {
+      "species": "Froslass",
+      "ability": "Cursed Body",
+      "item": "Froslassite",
+      "moves": ["Blizzard", "Shadow Ball", "Aurora Veil", "Protect"],
+      "nature": "Timid",
+      "evs": { "hp": 25, "spd": 26, "spe": 15 },
+      "level": 50,
+      "completeness": "complete",
+      "weight": 1
+    },
+    {
+      "species": "Heatran",
+      "ability": "Flash Fire",
+      "item": "Shuca Berry",
+      "moves": ["Heat Wave", "Flash Cannon", "Earth Power", "Protect"],
+      "nature": "Modest",
+      "evs": {},
+      "level": 50,
+      "completeness": "complete",
+      "weight": 1
+    },
+    {
+      "species": "Rillaboom",
+      "ability": "Grassy Surge",
+      "item": "Miracle Seed",
+      "moves": ["Fake Out", "Wood Hammer", "Grassy Glide", "High Horsepower"],
+      "nature": "Adamant",
+      "evs": { "hp": 32, "atk": 15, "spd": 19 },
+      "level": 50,
+      "completeness": "complete",
+      "weight": 1
+    },
+    {
+      "species": "Basculegion",
+      "gender": "M",
+      "ability": "Adaptability",
+      "item": "Choice Scarf",
+      "moves": ["Wave Crash", "Last Respects", "Aqua Jet", "Flip Turn"],
+      "nature": "Jolly",
+      "evs": { "atk": 32, "spd": 2, "spe": 32 },
+      "level": 50,
+      "completeness": "complete",
+      "weight": 1
+    },
+    {
+      "species": "Basculegion-F",
+      "gender": "F",
+      "ability": "Adaptability",
+      "item": "Mystic Water",
+      "moves": ["Hydro Pump", "Shadow Ball", "Icy Wind", "Protect"],
+      "nature": "Modest",
+      "evs": { "hp": 2, "spa": 32, "spe": 32 },
+      "level": 50,
+      "completeness": "complete",
+      "weight": 1
+    },
+    {
+      "species": "Staraptor",
+      "ability": "Intimidate",
+      "item": "Staraptite",
+      "moves": ["Close Combat", "Brave Bird", "Tailwind", "Protect"],
+      "nature": "Jolly",
+      "evs": { "hp": 29, "atk": 1, "spd": 4, "spe": 32 },
+      "level": 50,
+      "completeness": "complete",
+      "weight": 1
+    },
+    {
+      "species": "Kingambit",
+      "ability": "Defiant",
+      "item": "Assault Vest",
+      "moves": ["Kowtow Cleave", "Sucker Punch", "Iron Head", "Low Kick"],
+      "nature": "Adamant",
+      "evs": { "hp": 32, "atk": 32, "spd": 2 },
+      "level": 50,
+      "completeness": "complete",
+      "weight": 1
+    }
+  ],
+  "partialProfiles": []
+}

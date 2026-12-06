@@ -1,21 +1,36 @@
 import { expect, test } from 'bun:test';
 import { requestAdvice, requestInspection, requestTrainingAdvice } from '../extension/transport.mjs';
-import { officialCapture, officialFormatId, origin } from '../extension/protocol.mjs';
+import { officialCapture, officialFormatId, origin as defaultOrigin } from '../extension/protocol.mjs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Teams } from '../../champions-coach/node_modules/pokemon-showdown/dist/sim/teams.js';
+import catalog from '../catalogs/reg-md-doubles.json';
+import { start, type Set } from '../coach';
+import { fixturesModel, snapshot } from './fixtures';
+import { trainingCatalog } from '../training-profile';
+
+function spawnCoach(args: string[]) {
+  return Bun.spawn([Bun.argv[0]!, 'run', 'server.ts', ...args, '--port', '0'], { stdout: 'pipe' });
+}
+
+async function boundCoach(process: ReturnType<typeof spawnCoach>) {
+  const reader = process.stdout.getReader();
+  try {
+    const ready = await Promise.race([reader.read(), Bun.sleep(5000).then(() => null)]);
+    const origin = new TextDecoder().decode(ready?.value).match(/Local coach listening at (http:\/\/127\.0\.0\.1:\d+)/)?.[1];
+    if (!origin) throw new Error('Testservern startade inte');
+    const transport = (address: string, init?: RequestInit) => fetch(address.replace(defaultOrigin, origin), init);
+    return { origin, transport };
+  } finally {
+    reader.releaseLock();
+  }
+}
 
 test('loopback serves a sanitized capture and accepts a deliberate local recommendation request', async () => {
-  const process = Bun.spawn([Bun.argv[0]!, 'run', 'server.ts', '--model', 'fixtures/preview-model.json',
-    '--capture', 'fixtures/preview-capture.json', '--local-room'], { stdout: 'pipe', stderr: 'pipe' });
+  const process = spawnCoach(['--model', 'fixtures/preview-model.json', '--capture', 'fixtures/preview-capture.json', '--local-room']);
   try {
-    const reader = process.stdout.getReader();
-    try {
-      const ready = await Promise.race([reader.read(), Bun.sleep(5000).then(() => null)]);
-      expect(new TextDecoder().decode(ready?.value)).toContain('Local coach listening');
-    } finally {
-      reader.releaseLock();
-    }
+    const { origin, transport } = await boundCoach(process);
     const address = origin + '/capture?tab=capture-a';
     const response = await fetch(address);
     expect(response.ok).toBe(true);
@@ -23,7 +38,7 @@ test('loopback serves a sanitized capture and accepts a deliberate local recomme
     const match = /<script id="showdown-observation" type="application\/json">([^<]+)<\/script>/.exec(body);
     expect(match).toBeTruthy();
     const capture = JSON.parse(match![1]!);
-    expect((await requestAdvice(capture)).recommendation.protocol).toStartWith('team ');
+    expect((await requestAdvice(capture, transport)).recommendation.protocol).toStartWith('team ');
     expect((await fetch(origin + '/capture?tab=wrong-tab')).status).toBe(404);
     const room = origin + '/battle-coach?tab=capture-a&room=battle-local-regmd-1';
     expect((await fetch(room)).status).toBe(200);
@@ -32,7 +47,7 @@ test('loopback serves a sanitized capture and accepts a deliberate local recomme
     expect(observation.own.side).toBe('p1');
     expect(observation.own.request.side.id).toBe('p1');
     expect(observation.lines).not.toContain('|split|p2');
-    expect((await requestAdvice(observation)).phase).toBe('teampreview');
+    expect((await requestAdvice(observation, transport)).phase).toBe('teampreview');
     expect((await fetch(state.replace('capture-a', 'other-tab'))).status).toBe(404);
     expect((await fetch(state, { method: 'POST', body: '{}' })).status).toBe(404);
     expect((await fetch(origin + '/recommend', {
@@ -40,7 +55,7 @@ test('loopback serves a sanitized capture and accepts a deliberate local recomme
     })).status).toBe(403);
     const source = { room: 'battle-' + officialFormatId + '-123', tab: officialCapture, capture: officialCapture };
     const hosted = { ...observation, source, own: { ...observation.own, source } };
-    const inspection = await requestInspection(hosted);
+    const inspection = await requestInspection(hosted, transport);
     expect(inspection).toMatchObject({ status: 'inspected', phase: 'teampreview' });
     expect(inspection.recommendation).toBeUndefined();
     expect((await fetch(origin + '/recommend', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -53,23 +68,56 @@ test('loopback serves a sanitized capture and accepts a deliberate local recomme
 }, 15_000);
 
 test('official training can start without a team and still inspect an own decision', async () => {
-  const server = Bun.spawn([Bun.argv[0]!, 'run', 'server.ts', '--official-training'], { stdout: 'pipe' });
+  const server = spawnCoach(['--official-training']);
   try {
-    const reader = server.stdout.getReader();
-    try {
-      const ready = await Promise.race([reader.read(), Bun.sleep(5000).then(() => null)]);
-      expect(new TextDecoder().decode(ready?.value)).toContain('Local coach listening');
-    } finally {
-      reader.releaseLock();
-    }
+    const { transport } = await boundCoach(server);
     const input = await Bun.file('fixtures/preview-capture.json').json();
     const source = { room: 'battle-' + officialFormatId + '-123', tab: officialCapture, capture: officialCapture };
     const hosted = { ...input, source, own: { ...input.own, source } };
-    expect(await requestInspection(hosted)).toMatchObject({ status: 'inspected', phase: 'teampreview' });
-    await expect(requestTrainingAdvice(hosted, true)).rejects.toThrow('Showdown Teambuilder');
+    expect(await requestInspection(hosted, transport)).toMatchObject({ status: 'inspected', phase: 'teampreview' });
+    await expect(requestTrainingAdvice(hosted, true, transport)).rejects.toThrow('Showdown Teambuilder');
   } finally {
     server.kill();
     await server.exited;
+  }
+}, 15_000);
+
+test('the Reg M-D catalog yields legal preview and turn-one advice through --opponents for both Basculegion forms', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'champions-catalog-test-'));
+  const teamPath = join(folder, 'team.txt');
+  await Bun.write(teamPath, Teams.export(fixturesModel.own));
+  const server = spawnCoach(['--official-training', '--team', teamPath, '--opponents', 'catalogs/reg-md-doubles.json']);
+  try {
+    const { transport } = await boundCoach(server);
+    const bundled = trainingCatalog();
+    for (const set of catalog.opponentSets) {
+      const key = set.species.toLowerCase().replace(/[^a-z0-9]/g, '');
+      expect(bundled.get(key)?.some(entry => entry.species === set.species && entry.gender === set.gender)).toBe(true);
+    }
+    for (const [index, gender] of ['M', 'F'].entries()) {
+      const opponent = catalog.opponentSets.filter(set => !set.species.startsWith('Basculegion') || set.gender === gender);
+      const model = { ...fixturesModel, source: {
+        room: 'battle-' + officialFormatId + '-' + (900 + index), tab: officialCapture, capture: officialCapture,
+      } };
+      const battle = start(model.own, opponent as Set[], model.side, [12, 23, 34, 45]);
+      const { observation } = snapshot(battle, model, 1);
+      const form = gender === 'M' ? 'Basculegion' : 'Basculegion-F';
+      expect(observation.lines).toContain('|poke|p2|' + form + ', L50, ' + gender + '|');
+      const advice = await requestTrainingAdvice(observation, true, transport);
+      expect(advice).toMatchObject({ status: 'complete', phase: 'teampreview', compatible: 1, hypothesisSource: 'local-set-catalog' });
+      const choice = advice.recommendation.protocol;
+      expect(choice).toMatch(/^team [1-6]{4}$/);
+      expect(new Set(choice.slice(5)).size).toBe(4);
+      expect(battle.choose(model.side, choice)).toBe(true);
+      expect(battle.choose('p2', 'team 1425')).toBe(true);
+      const firstTurn = await requestTrainingAdvice(snapshot(battle, model, 2).observation, true, transport);
+      expect(firstTurn).toMatchObject({ status: 'complete', phase: 'move', modelBasis: 'observed-opening' });
+      expect(battle.choose(model.side, firstTurn.recommendation.protocol)).toBe(true);
+    }
+  } finally {
+    server.kill();
+    await server.exited;
+    await rm(folder, { recursive: true, force: true });
   }
 }, 15_000);
 

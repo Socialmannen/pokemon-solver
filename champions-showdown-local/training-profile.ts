@@ -1,6 +1,7 @@
 import { Teams } from '../champions-coach/node_modules/pokemon-showdown/dist/sim/teams.js';
 import { TeamValidator } from '../champions-coach/node_modules/pokemon-showdown/dist/sim/team-validator.js';
 import pool from '../champions-coach/examples/self-play-pool.json';
+import bundledCatalog from './catalogs/reg-md-doubles.json';
 import { formatid, other, revision, type Model, type Set } from './coach';
 import { format, readObservation, version } from './extension/protocol.mjs';
 
@@ -32,7 +33,7 @@ export function trainingCatalog(input?: { format: string; opponentSets: CatalogS
   }
   const entries: CatalogSet[] = input
     ? input.opponentSets.filter(set => set?.completeness === 'complete')
-    : pool.entries.map(set => ({ ...set, weight: set.setWeight }));
+    : [...pool.entries.map(set => ({ ...set, weight: set.setWeight })), ...bundledCatalog.opponentSets as CatalogSet[]];
   const bySpecies = new Map<string, WeightedSet[]>();
   for (const set of entries) {
     if (!complete(set) || !Number.isFinite(set.weight) || set.weight <= 0 || set.weight > 1 ||

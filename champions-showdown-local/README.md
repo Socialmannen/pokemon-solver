@@ -22,6 +22,12 @@ Använd läget för orankad VGC Reg M-D-träning med en införstådd motståndar
 
 Motståndarhypoteserna använder kompletta set för den synliga laguppställningen. Den medföljande katalogen har begränsad arttäckning och dess set är modellantaganden. Lägg till `--opponents sökväg.json` för att använda en lokal Reg M-D-katalog från `champions-coach`s `import:sets`. Katalogens set kombineras till lagliga lag och modellen kontrollerar dem mot observerat spel. Katalogvikter för enskilda set ger inga observerade lagfrekvenser. Om en art saknar komplett set eller observationerna inte går ihop avstår coachen. En explicit rumsbunden `--model` fungerar fortfarande för förberedda prov.
 
+`catalogs/reg-md-doubles.json` ingår i standardkatalogen och innehåller kompletta exempelset för Froslass, Heatran, Rillaboom, båda Basculegion-formerna, Staraptor och Kingambit. Seten har lika modellvikt och gäller Champions VGC Reg M-D-dubblar. Heatran har noll statspoäng som antagande eftersom fördelningen saknas. Basculegion-F har en egen specialattackerande hypotes. Om du vill använda just den filen som enda katalog, kör följande från `champions-showdown-local`.
+
+```powershell
+bun run server.ts --official-training --team "$env:USERPROFILE\team.txt" --opponents ".\catalogs\reg-md-doubles.json"
+```
+
 `node test/standard-client-browser.cjs --hosted-training-fixture` startar motorn med en syntetisk lagimport och lokal katalog. Provet kontrollerar lagval och dragpar i två separata fiktiva rum, avstående när ett set saknas och att gamla råd försvinner.
 
 ## Kör lokalt
