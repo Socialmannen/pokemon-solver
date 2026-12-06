@@ -10,7 +10,7 @@ const at = (side: Side, index: number) => side + (index === 0 ? 'a' : 'b');
 const visible = (battle: Battle) => publicProtocol(extractChannelMessages(battle.log.join('\n'), [0])[0]);
 const matchesPrefix = (events: string[], prefix: string[]) =>
   prefix.length <= events.length && prefix.every((line, i) => line === events[i]);
-const unsupported = new Set(['drag', 'replace', 'swap', 'cant', '-transform', '-formechange', '-mega', 'detailschange']);
+const unsupported = new Set(['drag', 'replace', 'swap', '-transform', '-formechange', '-mega', 'detailschange']);
 
 export function openingPrefix(events: string[]) {
   const end = events.indexOf('|turn|1');
@@ -20,7 +20,7 @@ export function openingPrefix(events: string[]) {
 function turnEvidence(lines: string[]) {
   const moves = new Map<string, { name: string; target?: string }>();
   const entrants = new Map<string, { species: string; name: string }>();
-  const fainted = new Set<string>();
+  const interrupted = new Set<string>();
   for (const line of lines) {
     const [, event, actor, data, target, ...tags] = line.split('|');
     const key = slot(actor);
@@ -28,12 +28,13 @@ function turnEvidence(lines: string[]) {
     if (event === 'switch' && key && actor && data && moves.size === 0 && !entrants.has(key)) {
       entrants.set(key, { species: data.split(',')[0]!, name: actor.slice(5) });
     }
-    if (event === 'faint' && key) fainted.add(key);
+    if (event === 'cant' && (!key || data !== 'flinch' || moves.has(key))) return null;
+    if ((event === 'faint' || event === 'cant') && key) interrupted.add(key);
     if (event !== 'move') continue;
-    if (!key || !data || moves.has(key) || fainted.has(key) || tags.some(tag => tag.startsWith('[from]'))) return null;
+    if (!key || !data || moves.has(key) || interrupted.has(key) || tags.some(tag => tag.startsWith('[from]'))) return null;
     moves.set(key, { name: data, target: slot(target) });
   }
-  return { moves, entrants, fainted, samples: lines.some(line => line.startsWith('|-damage|')) ? 16 : 4 };
+  return { moves, entrants, interrupted, samples: lines.some(line => line.startsWith('|-damage|')) ? 16 : 4 };
 }
 
 function targetSlot(side: Side, location: number) {
@@ -65,7 +66,7 @@ function historicalChoices(battle: Battle, side: Side, evidence: NonNullable<Ret
       const [, number, location] = /^move (\d+)(?: (-?\d+))?$/.exec(action) ?? [];
       if (!number) return false;
       const observed = evidence.moves.get(key);
-      if (!observed) return evidence.fainted.has(key);
+      if (!observed) return evidence.interrupted.has(key);
       return names[i]?.[Number(number) - 1]?.id === battle.dex.moves.get(observed.name).id &&
         (!location || observed.target === targetSlot(side, Number(location)));
     }));

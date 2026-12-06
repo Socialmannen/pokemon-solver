@@ -71,9 +71,11 @@ Fortsättningen simulerar utförda drag ur den offentliga loggen och jämför si
 
 Vid en ny begäran i samma match kan coachen fortsätta från det senaste verifierade läget när den nya offentliga loggen har samma början. Efter omstart kan coachen spela upp tillgänglig historik från öppningen och återskapa den egna lagordningen från genomförda byten. Den använder samma verifiering vid varje beslut och har ingen gräns vid ett visst turnummer. Förloppet avbryts om fem sekunders återskapande eller gränsen för antalet scenarier överskrids. Dragvärderingen har en separat budget på åtta sekunder.
 
-Coachen avstår vid ofullständig logg eller när den inte kan återskapa förloppet med sina lokala slumputfall och laghypoteser. Formbyten, forcerad förflyttning via exempelvis Roar och hindrade drag som producerar `cant` ligger utanför den här dekodern. Ett pivotdrag som avbryter turen innan tillräckligt många val har blivit synliga kan också ge avstående.
+Coachen avstår vid ofullständig logg eller när den inte kan återskapa förloppet med sina lokala slumputfall och laghypoteser. Efter en observerad flinch prövar den förenliga val för det hindrade draget. Begäran och den återskapade offentliga loggen måste fortfarande stämma. Andra former av `cant`, formbyten och forcerad förflyttning via exempelvis Roar ligger utanför dekodern. Ett pivotdrag som avbryter turen innan tillräckligt många val har blivit synliga kan också ge avstående.
 
 Fullserverprovet kontrollerar lagval och dragpar till och med tur fyra, inklusive frivilligt byte, byte efter Parting Shot och byte efter knockout. Det provar omstart på tur fyra, avstående när en lead, ett drag eller ett tidigare byte saknas och att nya begäranden tar bort gamla råd. Provet visar tid från klick till råd och motorns tid separat. Det verifierade matchförloppet avslutas därefter med uppgivning av en fiktiv testspelare.
+
+Kör `node test/full-server-browser.cjs --complete` med samma inställningar för det separata helmatchprovet. Två fiktiva spelare använder en kontrollerad öppning med Fake Out, Tailwind och ett frivilligt byte. Därefter skickar testspelaren coachens visade råd när det finns. Provet loggar varje begäran, om rådet syntes och skickades, om servern gick vidare, svarstid och eventuellt skäl till avstående. Det kontrollerar även avstående när flinch-raden tas bort från observationen, fyra utslagningar, serverns vinstmeddelande och att sista rådet rensas. Tillägget läser och visar råd under hela provet.
 
 ## Avstängd lokal botliga
 

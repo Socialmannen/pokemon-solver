@@ -50,6 +50,11 @@ export function publicProtocol(lines, through = lines.length) {
     if (health.some(value => value && !/^(0|\d+\/(?:100|48)[gyr]?)(?: [a-z]+)?$/.test(value))) {
       throw new Error('Exakt eller okänd HP-format i offentlig logg');
     }
+    // Side conditions identify a side. Display names vary between rooms and simulations.
+    if (event === '-sidestart' || event === '-sideend') {
+      const side = /^(p[12])(?:: .+)?$/.exec(args[0] ?? '')?.[1];
+      if (side) line = '|' + event + '|' + [side, ...args.slice(1)].join('|');
+    }
     events.push(line);
   }
   return events;

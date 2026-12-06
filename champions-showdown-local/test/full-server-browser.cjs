@@ -6,6 +6,7 @@ const { join, resolve } = require('node:path');
 const { tmpdir } = require('node:os');
 const { setTimeout: delay } = require('node:timers/promises');
 const { chromium } = require(process.env.CHAMPIONS_PLAYWRIGHT_MODULE || 'playwright');
+const { completeMatch } = require('./complete-match.cjs');
 
 const root = resolve(__dirname, '..');
 const showdown = resolve(root, '../champions-coach/node_modules/pokemon-showdown');
@@ -73,7 +74,8 @@ async function analyze(popup, page) {
   const result = await (await reply).json();
   await popup.waitForFunction(() => document.querySelector('#result').textContent &&
     !document.querySelector('#result').textContent.startsWith('Analyserar lokalt'), null, { timeout: 8000 });
-  return { result, observation, expected, wallMs: Math.round(performance.now() - started) };
+  const shown = (await popup.locator('#result').textContent()).startsWith('Rekommendation');
+  return { result, observation, expected, shown, wallMs: Math.round(performance.now() - started) };
 }
 
 async function main() {
@@ -103,6 +105,12 @@ async function main() {
     await item.waitFor();
     await popup.goto('chrome-extension://' + await item.getAttribute('id') + '/popup.html');
     const { Teams } = require(join(showdown, 'dist/sim/teams.js'));
+    if (process.argv.includes('--complete')) {
+      await completeMatch({ actors, format, coachUrl, popup, dir, Teams, send, decision,
+        read: page => analyze(popup, page), prepare: (name, team) => prepareClient(browser, name, team),
+        model: JSON.parse(await readFile(join(root, 'fixtures', 'move-model.json'), 'utf8')), start });
+      return;
+    }
     async function fixture(phase) {
       const model = JSON.parse(await readFile(join(root, 'fixtures', phase + '-model.json'), 'utf8'));
       model.own.find(set => set.species === 'Incineroar').moves[0] = 'Parting Shot';

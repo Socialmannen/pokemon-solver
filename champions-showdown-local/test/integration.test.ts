@@ -65,6 +65,8 @@ test('split secrets and unsolicited private payloads never cross the transport b
   for (const secret of ['107/183', 'HIDDEN_ITEM', 'PRIVATE_STATS']) expect(text).not.toContain(secret);
   expect(() => publicProtocol(extra, 2)).toThrow('Ofullständig');
   expect(() => publicProtocol([extra[1]!])).toThrow('Exakt');
+  expect(publicProtocol(['|-sidestart|p2: FixtureClover|move: Tailwind', '|-sideend|p2: p2|move: Tailwind']))
+    .toEqual(['|-sidestart|p2|move: Tailwind', '|-sideend|p2|move: Tailwind']);
 });
 
 test('tab binding rejects a changed tab and never requests data from public URLs', async () => {
