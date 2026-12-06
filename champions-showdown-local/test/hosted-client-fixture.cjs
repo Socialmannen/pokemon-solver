@@ -1,12 +1,13 @@
 const assert = require('node:assert/strict');
 
-async function verifyHostedFixture(browser, snapshot, preview) {
+async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin) {
   const id = 'gen9championsvgc2026regmd-123';
   const room = 'battle-' + id;
   const official = 'https://play.pokemonshowdown.com/' + room;
   const replay = 'https://replay.pokemonshowdown.com/' + id;
   const previewRoom = 'battle-gen9championsvgc2026regmd-456';
   const opening = 'https://play.pokemonshowdown.com/' + previewRoom;
+  const teambuilder = 'https://play.pokemonshowdown.com/teambuilder';
   const mock = (id, capture) => {
     const fixture = { id, connected: true, side: { id: capture.side }, choices: { choices: [] },
       request: { ...capture.own.request, rqid: 19, opponent: 'PRIVATE_SET' },
@@ -17,7 +18,13 @@ async function verifyHostedFixture(browser, snapshot, preview) {
   let requestedReplay = 0;
   await browser.route(/^https?:/, async route => {
     const url = route.request().url();
-    if (new URL(url).origin === 'http://127.0.0.1:48731') return route.continue();
+    if (new URL(url).origin === coachOrigin) return route.continue();
+    if (team && url === teambuilder) {
+      const list = [{ name: 'Syntetiskt lag', format: 'gen9championsvgc2026regmd', packedTeam: team },
+        { name: 'Annat format', format: 'gen9ou', packedTeam: team }];
+      return route.fulfill({ contentType: 'text/html', body: '<script>globalThis.PS = ' +
+        JSON.stringify({ room: { id: 'teambuilder' }, teams: { list } }).replace(/</g, '\\u003c') + ';</script>' });
+    }
     if (url === official || (preview && url === opening)) return route.fulfill({
       contentType: 'text/html', body: url === official ? mock(room, snapshot) : mock(previewRoom, preview),
     });
@@ -37,26 +44,35 @@ async function verifyHostedFixture(browser, snapshot, preview) {
   await item.waitFor();
   await popup.goto('chrome-extension://' + await item.getAttribute('id') + '/popup.html');
   const page = await browser.newPage();
+  const contextAction = async label => {
+    await popup.waitForFunction(label => document.querySelector('#context-action').textContent === label, label);
+    await popup.locator('#context-action').evaluate(button => button.click());
+  };
+  if (team) {
+    await page.goto(teambuilder);
+    await page.bringToFront();
+    await contextAction('Spara Teambuilder-lag');
+    await popup.waitForFunction(() => document.querySelector('#result').textContent.startsWith('1 lag har sparats'));
+  }
   await page.goto(official);
   await page.bringToFront();
-  const inspected = popup.waitForRequest(request => request.url() === 'http://127.0.0.1:48731/inspect');
-  await popup.locator('#from-official').evaluate(button => button.click());
+  const inspected = popup.waitForRequest(request => request.url() === coachOrigin + '/inspect');
+  await contextAction('Läs matchläge');
   const input = (await inspected).postDataJSON();
   assert.equal(input.observation.source.room, room);
   assert.ok(!JSON.stringify(input).includes('PRIVATE_SET'));
   await popup.waitForFunction(() => document.querySelector('#result').textContent.includes('Dragval'));
+  if (team) assert.match(await popup.locator('#result').textContent(), /Motståndarens öppna lagblad/);
   assert.ok(!(await popup.locator('#result').textContent()).includes('Rekommendation'));
   await page.evaluate(() => { globalThis.PS.room.request.rqid++; });
   await popup.waitForFunction(() => document.querySelector('#result').textContent.includes('inaktuell'));
-  await popup.locator('#from-client').evaluate(button => button.click());
-  await popup.waitForFunction(() => document.querySelector('#result').textContent.includes('lokalt körda'));
-  const unconfirmed = await fetch('http://127.0.0.1:48731/training', {
+  const unconfirmed = await fetch(coachOrigin + '/training', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
   });
   assert.equal(unconfirmed.status, preview ? 403 : 409);
   if (preview) {
     const advice = async () => {
-      const response = popup.waitForResponse(response => response.url() === 'http://127.0.0.1:48731/training');
+      const response = popup.waitForResponse(response => response.url() === coachOrigin + '/training');
       await popup.locator('#official-training').evaluate(form => {
         form.querySelector('input').checked = true;
         form.requestSubmit();
@@ -83,6 +99,7 @@ async function verifyHostedFixture(browser, snapshot, preview) {
     assert.equal(output.status, 'complete', output.reason ?? output.error);
     assert.equal(output.phase, 'move');
     assert.equal(output.modelBasis, 'observed-opening');
+    assert.equal(output.hypothesisSource, 'open-team-sheet');
     const actions = output.recommendation.protocol.split(', ');
     assert.equal(actions.length, 2);
     assert.ok(actions.some(action => action.startsWith('move ')));
@@ -107,7 +124,7 @@ async function verifyHostedFixture(browser, snapshot, preview) {
 
   await page.goto(replay);
   await page.bringToFront();
-  await popup.locator('#from-replay').evaluate(button => button.click());
+  await contextAction('Granska replay');
   await popup.waitForFunction(() => document.querySelector('#result').textContent.includes('Avslutad Reg M-D-dubbel'));
   assert.equal(requestedReplay, 1);
   const text = await popup.locator('#result').textContent();

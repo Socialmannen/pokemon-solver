@@ -29,18 +29,18 @@ export function requestInspection(input, fetcher = fetch) {
   return postObservation('/inspect', input, fetcher);
 }
 
-export async function requestTrainingAdvice(input, confirmed, fetcher = fetch) {
+export async function requestTrainingAdvice(input, confirmed, fetcher = fetch, savedTeam) {
   if (confirmed !== true || input?.source?.capture !== officialCapture) {
     throw new Error('Bekräfta träning med införstådd motståndare från en officiell matchflik.');
   }
-  return postObservation('/training', input, fetcher, true);
+  return postObservation('/training', input, fetcher, true, savedTeam);
 }
 
-async function postObservation(path, input, fetcher, trainingConfirmed) {
+async function postObservation(path, input, fetcher, trainingConfirmed, savedTeam) {
   const expected = { room: input?.source?.room, tab: input?.source?.tab, capture: input?.source?.capture,
     side: input?.side, turn: input?.cutoff?.turn, through: input?.cutoff?.through, requestId: input?.own?.requestId };
   const observation = wireObservation(input, expected);
-  const body = JSON.stringify({ expected, observation, trainingConfirmed });
+  const body = JSON.stringify({ expected, observation, trainingConfirmed, savedTeam });
   let response;
   try {
     response = await fetcher(origin + path, {
@@ -49,7 +49,7 @@ async function postObservation(path, input, fetcher, trainingConfirmed) {
   } catch (cause) {
     const commands = {
       '/inspect': 'bun run server.ts --inspect-only',
-      '/training': 'bun run server.ts --official-training --team "sökväg till lagfilen"',
+      '/training': 'bun run server.ts --official-training',
       '/recommend': 'bun run server.ts --model "sökväg till modellfilen"',
     };
     throw new Error(`Ingen kontakt med den lokala motorn på ${origin}. Kontrollera att den körs i champions-showdown-local med ${commands[path]}.`, { cause });

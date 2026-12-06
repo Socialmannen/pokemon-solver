@@ -14,7 +14,28 @@ const commands = new Set((
   '-transform -formechange -mega -prepare -mustrecharge -singleturn -singlemove -hitcount -block -notarget'
 ).split(' '));
 
-export const publicCommands = [...commands];
+export const publicCommands = [...commands, 'showteam'];
+
+// Showdown sends packed sheets as a distinct protocol command. Keep only the
+// public columns and reject rows that carry exact stats.
+function publicSheet(line) {
+  const [, , side, ...packed] = line.split('|');
+  if (!['p1', 'p2'].includes(side)) return null;
+  const sets = packed.join('|').split(']');
+  if (sets.length < 4 || sets.length > 6) return null;
+  const sanitized = [];
+  for (const set of sets) {
+    const [name, species, item, ability, moves, nature, evs, gender, ivs, , level] = set.split('|');
+    const identifier = species || name;
+    if (!/^[a-z0-9 .:'’%-]{1,60}$/i.test(identifier ?? '') ||
+        !/^[a-z0-9]*(?:,[a-z0-9]+){0,3}$/i.test(moves ?? '') ||
+        !/^[a-z0-9]*$/i.test(item ?? '') || !/^[a-z0-9]*$/i.test(ability ?? '') ||
+        !/^[a-z0-9]*$/i.test(nature ?? '') || !/^[MFN]?$/.test(gender ?? '') ||
+        !/^\d{0,3}$/.test(level ?? '') || evs || ivs) return null;
+    sanitized.push([identifier, '', item, ability, moves, nature, '', gender, '', '', level, ''].join('|'));
+  }
+  return '|showteam|' + side + '|' + sanitized.join(']');
+}
 
 const fields = (value, keys) => Object.fromEntries(keys.filter(key => {
   const item = value?.[key];
@@ -30,9 +51,10 @@ const natural = (value, name) => {
 };
 const same = (a, b) => a.room === b.room && a.tab === b.tab && a.capture === b.capture;
 
-export function publicProtocol(lines, through = lines.length) {
+export function publicProtocol(lines, through = lines.length, includeSheets = false) {
   if (!Array.isArray(lines) || through > lines.length || through > 15_000) throw new Error('Ogiltig logggräns');
   const events = [];
+  let turnSeen = false;
   for (let index = 0; index < through; index++) {
     let line = lines[index];
     if (typeof line !== 'string' || line.length > 16_000 || /[\r\n]/.test(line)) throw new Error('Ogiltig protokollrad');
@@ -46,7 +68,13 @@ export function publicProtocol(lines, through = lines.length) {
     }
     if (!line.startsWith('|')) continue;
     const [, event, ...args] = line.split('|');
+    if (event === 'showteam' && includeSheets && !turnSeen) {
+      const sheet = publicSheet(line);
+      if (sheet) events.push(sheet);
+      continue;
+    }
     if (!commands.has(event)) continue;
+    if (event === 'turn') turnSeen = true;
     // Public Showdown HP is 0/fainted, percentage or 48 pixels, never an exact max-HP denominator.
     const health = ['switch', 'drag', 'replace'].includes(event) ? [args[2]] :
       ['-damage', '-heal'].includes(event) ? [args[1]] : event === '-sethp' ?
@@ -96,7 +124,11 @@ export function readObservation(input, expected) {
   const turn = natural(expected.turn, 'tur');
   const through = natural(expected.through, 'logggräns');
   if (input.cutoff?.through !== through || input.cutoff?.turn !== turn) throw new Error('Fel tur eller beslutspunkt');
-  const events = publicProtocol(input.lines, through);
+  const visible = publicProtocol(input.lines, through, source.capture === officialCapture);
+  const events = visible.filter(line => !line.startsWith('|showteam|'));
+  const opponent = expected.side === 'p1' ? 'p2' : 'p1';
+  const sheets = [...new Set(visible.filter(line => line.startsWith('|showteam|' + opponent + '|')))];
+  const opponentSheet = sheets.length === 1 ? sheets[0].slice(13) : null;
   const turns = events.filter(line => line.startsWith('|turn|')).map(line => Number(line.slice(6)));
   if (turns.some((value, index) => value !== index + 1) || (turns.at(-1) ?? 0) !== turn ||
       !events.includes('|tier|' + format) || !events.includes('|gametype|doubles') ||
@@ -112,7 +144,8 @@ export function readObservation(input, expected) {
     if ((request.mode === 'teampreview') !== (turn === 0 && !events.includes('|start')) ||
         (request.mode === 'move' && events.at(-1) !== '|turn|' + turn)) throw new Error('Request matchar inte aktuell loggfas');
   }
-  return { version, source, side: expected.side, cutoff: { turn, through, requestId: request ? entry.requestId : null }, events, request };
+  return { version, source, side: expected.side, cutoff: { turn, through, requestId: request ? entry.requestId : null },
+    events, request, opponentSheet };
 }
 
 export function captureAddress(url, kind = 'saved') {
@@ -127,7 +160,13 @@ export function captureAddress(url, kind = 'saved') {
 export function wireObservation(input, expected) {
   const observation = readObservation(input, expected);
   const { source, side, cutoff, events, request } = observation;
-  const lines = [...events, ...Array(cutoff.through - events.length).fill('')];
+  const lines = [...events];
+  if (observation.opponentSheet) {
+    const firstTurn = lines.findIndex(line => line.startsWith('|turn|'));
+    lines.splice(firstTurn < 0 ? lines.length : firstTurn, 0,
+      '|showteam|' + (side === 'p1' ? 'p2' : 'p1') + '|' + observation.opponentSheet);
+  }
+  while (lines.length < cutoff.through) lines.push('');
   return { version, source, side, cutoff, lines,
     own: request ? { source, side, ...cutoff, request: { ...request, teamPreview: request.mode === 'teampreview' } } : undefined };
 }

@@ -9,6 +9,7 @@ import catalog from '../catalogs/reg-md-doubles.json';
 import { start, type Set } from '../coach';
 import { fixturesModel, snapshot } from './fixtures';
 import { trainingCatalog } from '../training-profile';
+import { wireObservation } from '../extension/protocol.mjs';
 
 function spawnCoach(args: string[]) {
   return Bun.spawn([Bun.argv[0]!, 'run', 'server.ts', ...args, '--port', '0'], { stdout: 'pipe' });
@@ -142,3 +143,36 @@ test('imports a saved public replay and an optional own Showdown sideupdate pack
     await rm(folder, { recursive: true, force: true });
   }
 });
+
+test('a saved Teambuilder team and public sheet can supply preview advice without a team file or matching catalog', async () => {
+  const server = spawnCoach(['--official-training']);
+  try {
+    const { transport } = await boundCoach(server);
+    const model = { ...fixturesModel, source: {
+      room: 'battle-' + officialFormatId + '-991', tab: officialCapture, capture: officialCapture,
+    } };
+    const opponent = structuredClone(model.hypotheses[0]!.opponent);
+    // Reveal a held item absent from this species' bundled set.
+    opponent[0]!.item = 'Life Orb';
+    const battle = start(model.own, opponent, model.side, [12, 23, 34, 45]);
+    battle.showOpenTeamSheets();
+    const { observation, expected } = snapshot(battle, model, 1);
+    const inspection = await requestInspection(observation, transport);
+    expect(inspection.opponentSheet).toHaveLength(6);
+    expect(inspection.opponentSheet[0]).toMatchObject({ species: opponent[0]!.species, item: 'Life Orb' });
+    expect(inspection.opponentSheet[0].evs).toBeUndefined();
+    const payload = wireObservation(observation, expected);
+    expect(payload.lines.filter(line => line.startsWith('|showteam|'))).toHaveLength(1);
+    const own = Teams.pack(battle.p1.team);
+    const advice = await requestTrainingAdvice(observation, true, transport, own);
+    expect(advice).toMatchObject({ status: 'complete', phase: 'teampreview', hypothesisSource: 'open-team-sheet' });
+    expect(battle.choose('p1', advice.recommendation.protocol)).toBe(true);
+
+    const corrupted = { ...observation, lines: observation.lines.map(line =>
+      line.startsWith('|showteam|p2|') ? '|showteam|p2|' + Teams.pack(battle.p2.team) : line) };
+    expect((await requestInspection(corrupted, transport)).opponentSheet).toBeNull();
+  } finally {
+    server.kill();
+    await server.exited;
+  }
+}, 15_000);

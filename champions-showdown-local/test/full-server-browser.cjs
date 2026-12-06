@@ -68,7 +68,8 @@ async function analyze(popup, page) {
   const started = performance.now();
   const sent = popup.waitForRequest(request => request.url() === coachUrl && request.method() === 'POST', { timeout: 7000 });
   const reply = popup.waitForResponse(response => response.url() === coachUrl, { timeout: 20000 });
-  await popup.locator('#from-client').evaluate(button => button.click());
+  await popup.waitForFunction(() => document.querySelector('#context-action').textContent === 'Analysera lokalt matchläge');
+  await popup.locator('#context-action').evaluate(button => button.click());
   const observation = (await sent).postDataJSON().observation;
   const expected = (await sent).postDataJSON().expected;
   const result = await (await reply).json();
@@ -193,7 +194,7 @@ async function main() {
       assert.equal(rejected.recommendation, undefined);
       const sent = popup.waitForRequest(request => request.url() === coachUrl && request.method() === 'POST', { timeout: 7000 });
       const reply = popup.waitForResponse(response => response.url() === coachUrl, { timeout: 20000 });
-      await popup.locator('#from-client').evaluate(button => button.click());
+      await popup.locator('#context-action').evaluate(button => button.click());
       await sent;
       await send(p1, '/choose ' + result.recommendation.protocol + '|' + move.rqid, move.room);
       await send(p2, '/choose default', move.room);

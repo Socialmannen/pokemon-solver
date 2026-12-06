@@ -5,8 +5,8 @@ Tillägget visar rekommendationer från lokala Showdown-beslut och kan läsa off
 ## Officiella Showdown
 
 1. Ladda om det uppackade tillägget på `chrome://extensions`. Kör `bun run server.ts --inspect-only` från `champions-showdown-local` för lägeskontroll utan lagmodell.
-2. Öppna ditt aktuella Champions Reg M-D-dubbelrum på `https://play.pokemonshowdown.com` och välj **Läs officiellt matchläge** i popupen. Den läser den aktiva flikens egen begäran och offentliga logg på klicket. Den lokala motorn kontrollerar format, tur och begäran och svarar med den verifierade fasen.
-3. För efteranalys, öppna en offentlig Reg M-D-dubbelreplay på `https://replay.pokemonshowdown.com` och välj **Granska officiell replay**. Det läget fungerar även när motorn är avstängd. Popupen visar öppningspar, drag, mål, byten, utslagningar och synliga fälteffekter om loggen räcker. Replayläget hämtar bara sidans offentliga `.log` utan cookies. Ingen replay skickas till motorn eller sparas.
+2. Öppna ditt aktuella Champions Reg M-D-dubbelrum på `https://play.pokemonshowdown.com`. Popupen känner igen fliken och visar **Läs matchläge**. Den lokala motorn kontrollerar den egna begäran och den offentliga loggen. Om motståndarens öppna lagblad finns i den offentliga loggen före tur ett visar popupen de delade setuppgifterna.
+3. För efteranalys, öppna en offentlig Reg M-D-dubbelreplay på `https://replay.pokemonshowdown.com`. Popupen visar **Granska replay**. Det läget fungerar även när motorn är avstängd. Popupen visar öppningspar, drag, mål, byten, utslagningar och synliga fälteffekter om loggen räcker. Replayläget hämtar bara sidans offentliga `.log` utan cookies. Ingen replay skickas till motorn eller sparas.
 
 Skrivskyddad lägeskontroll är standard för officiella liveflikar. BSS Reg M-D är singlar och ingår inte. En offentlig replay saknar den egna beslutspunkt som krävs för lagliga dragförslag. [Replay-API](https://github.com/smogon/pokemon-showdown-client/blob/master/WEB-API.md#replays)
 
@@ -16,11 +16,13 @@ Skrivskyddad lägeskontroll är standard för officiella liveflikar. BSS Reg M-D
 
 Använd läget för orankad VGC Reg M-D-träning med en införstådd motståndare. Popupen utgår från din bekräftelse. Smogon förbjuder direkt spelhjälp i sina turneringar. Verifieringen gäller en isolerad klientfixture. Ladder saknar verifiering. [Showdowns regler](https://pokemonshowdown.com/rules), [Smogons turneringsregler](https://www.smogon.com/forums/threads/tournament-rules-and-general-guidelines.3642760/)
 
-1. Exportera ditt sexmannalag från Showdown Teambuilder och spara exporten som en lokal textfil, exempelvis `team.txt` i din användarmapp. Använd samma lagordning som i matchen.
-2. Starta från `champions-showdown-local` med `bun run server.ts --official-training --team "$env:USERPROFILE\team.txt"`. Kör en server åt gången. Samma server fungerar för lägeskontroll och använder lagimporten i varje nytt rum. Rum och sida kommer från din aktuella begäran.
+1. Öppna Showdown Teambuilder och välj **Spara Teambuilder-lag** i popupen. Tillägget sparar sexmannalagen för Reg M-D-dubblar i webbläsarens lokala tilläggslagring. Importera igen efter ändringar i Teambuilder.
+2. Starta från `champions-showdown-local` med `bun run server.ts --official-training`. Popupen matchar lagets sex arter och ordning, och ber om val om flera sparade lag matchar. Bara det valda lagets set skickas till den lokala motorn vid analys. En lokal textfil via `--team` kan också användas.
 3. Ladda om tillägget. Öppna **Experimentellt träningsläge** på matchfliken, markera bekräftelsen och välj **Visa träningsråd** innan du påbörjar ditt val. Bekräftelsen gäller ett klick.
 
 Motståndarhypoteserna använder kompletta set för den synliga laguppställningen. Den medföljande katalogen har begränsad arttäckning och dess set är modellantaganden. Lägg till `--opponents sökväg.json` för att använda en lokal Reg M-D-katalog från `champions-coach`s `import:sets`. Katalogens set kombineras till lagliga lag och modellen kontrollerar dem mot observerat spel. Katalogvikter för enskilda set ger inga observerade lagfrekvenser. Om en art saknar komplett set eller observationerna inte går ihop avstår coachen. En explicit rumsbunden `--model` fungerar fortfarande för förberedda prov.
+
+Öppna lagblad anger motståndarens synliga art, föremål, förmåga, drag och eventuell nature. Coachen jämför de delade uppgifterna med katalogen. Om ett motsvarande set saknas används lagbladet tillsammans med antagna statspoäng från en katalogpost för arten eller en nollfördelning. Den offentliga loggen och den egna begäran verifieras som vanligt.
 
 `catalogs/reg-md-doubles.json` ingår i standardkatalogen och innehåller kompletta exempelset för Froslass, Heatran, Rillaboom, båda Basculegion-formerna, Staraptor och Kingambit. Seten har lika modellvikt och gäller Champions VGC Reg M-D-dubblar. Heatran har noll statspoäng som antagande eftersom fördelningen saknas. Basculegion-F har en egen specialattackerande hypotes. Om du vill använda just den filen som enda katalog, kör följande från `champions-showdown-local`.
 

@@ -1,7 +1,7 @@
 import { recommend, type Model, type ObservationCheckpoint } from './coach';
 import { openLocalRoom } from './local-room';
 import { officialCapture, officialFormatId, readObservation, wireObservation } from './extension/protocol.mjs';
-import { importTrainingTeam, trainingCatalog, trainingModel } from './training-profile';
+import { importTrainingTeam, readOpponentSheet, trainingCatalog, trainingModel } from './training-profile';
 
 const hostname = '127.0.0.1';
 const args = Bun.argv.slice(2);
@@ -27,9 +27,10 @@ if (inspectOnly ? modelPath || teamPath || catalogPath || officialTraining ||
 }
 const model = modelPath ? await Bun.file(modelPath).json() as Model : null;
 const own = teamPath ? importTrainingTeam(await Bun.file(teamPath).text()) : null;
-const catalog = own ? trainingCatalog(catalogPath ? await Bun.file(catalogPath).json() : undefined) : null;
+const catalog = officialTraining && !model ? trainingCatalog(catalogPath ? await Bun.file(catalogPath).json() : undefined) : null;
 let currentTrainingModel: Model | undefined;
 let currentPreview: string | undefined;
+let currentTeam: string | undefined;
 const checkpoint: ObservationCheckpoint = {};
 const capturePath = value('--capture');
 const saved = capturePath ? await Bun.file(capturePath).json() : null;
@@ -84,9 +85,12 @@ const server = Bun.serve({ hostname, port, maxRequestBodySize: 2 * 1024 * 1024, 
           !officialRoom.test(state.source.room) ||
           !state.request) return reply({ error: 'En verifierad egen begäran i officiella Reg M-D-dubblar krävs' }, 400);
       if (url.pathname === '/inspect') return reply({ status: 'inspected', phase: state.request.mode, cutoff: state.cutoff,
-        room: state.source.room, side: state.side, visibleEvents: state.events.length });
-      if (!model && (!own || !catalog)) {
-        return reply({ error: 'Exportera ditt lag från Showdown Teambuilder och starta motorn med --official-training --team team.txt.' }, 409);
+        room: state.source.room, side: state.side, visibleEvents: state.events.length,
+        opponentSheet: readOpponentSheet(state)?.map(({ species, item, ability, moves, nature }) =>
+          ({ species, item, ability, moves, nature })) ?? null });
+      const importedTeam = typeof body.savedTeam === 'string' && body.savedTeam.length <= 16_000 ? body.savedTeam : undefined;
+      if (!model && !own && !importedTeam) {
+        return reply({ error: 'Spara ditt lag från Showdown Teambuilder i tillägget eller starta motorn med --team team.txt.' }, 409);
       }
       if (model && (model.own?.length !== 6 || !model.hypotheses?.length)) {
         return reply({ error: 'Fyll i egna sex exakta set och minst en komplett motståndarhypotes i training-model.json.' }, 409);
@@ -95,19 +99,21 @@ const server = Bun.serve({ hostname, port, maxRequestBodySize: 2 * 1024 * 1024, 
           model.source.capture !== officialCapture || model.side !== state.side)) {
         return reply({ error: 'Ange rummet och spelarsidan från Läs officiellt matchläge i träningsmodellen. Sätt tab och capture till official-client.' }, 409);
       }
-      if (!model && own && catalog) {
-        const preview = state.events.filter(line => line.startsWith('|poke|')).join('\n');
+      if (!model && catalog) {
+        const preview = state.events.filter(line => line.startsWith('|poke|')).join('\n') + '\n' + (state.opponentSheet ?? '');
         if (currentTrainingModel?.source.room !== state.source.room || currentTrainingModel.side !== state.side ||
-            currentPreview !== preview) {
-          currentTrainingModel = trainingModel(own, catalog, state);
+            currentPreview !== preview || currentTeam !== importedTeam) {
+          currentTrainingModel = trainingModel(importedTeam ? importTrainingTeam(importedTeam) : own!, catalog, state);
           currentPreview = preview;
+          currentTeam = importedTeam;
         }
       }
       const result = recommend(model ?? currentTrainingModel!, body.observation, body.expected, checkpoint);
       const reason = result.status === 'unmatched' ? result.reason +
         '. Kontrollera din lagimport och täckningen för motståndarens lag.' : undefined;
       return reply({ ...result, ...(reason ? { reason } : {}),
-        hypothesisSource: model ? 'configured-model' : catalogPath ? 'local-set-catalog' : 'bundled-assumptions' });
+        hypothesisSource: model ? 'configured-model' : state.opponentSheet ? 'open-team-sheet' :
+          catalogPath ? 'local-set-catalog' : 'bundled-assumptions' });
     }
     if (official) return reply({ error: 'Officiella matcher har skrivskyddad lägeskontroll' }, 403);
     if (!model) return reply({ error: 'Starta den lokala motorn med en modell för spelråd' }, 409);

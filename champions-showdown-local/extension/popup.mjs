@@ -1,6 +1,7 @@
 import { publicProtocol } from './protocol.mjs';
 import { activeCapture, activeStandardClient, requestAdvice, requestInspection, requestTrainingAdvice } from './transport.mjs';
 import { activeOfficialReplay } from './official-replay.mjs';
+import { activeContext, matchSavedTeam, saveTeambuilder, savedTeams } from './page-context.mjs';
 
 const result = document.querySelector('#result');
 let generation = 0;
@@ -20,6 +21,7 @@ async function show(operation) {
       'Tur ' + report.cutoff.turn + ' · ' + report.compatible + ' kompatibla hypoteser',
       report.hypothesisSource === 'bundled-assumptions' ? 'Motståndarens set bygger på antaganden från den medföljande katalogen.' : '',
       report.hypothesisSource === 'local-set-catalog' ? 'Motståndarens set bygger på den lokala katalogen. Lagkombinationerna är hypoteser.' : '',
+      report.hypothesisSource === 'open-team-sheet' ? 'Motståndarens öppna lagblad används. Statspoängen är antaganden.' : '',
       report.modelBasis === 'observed-opening' ? 'Tur ett utifrån synlig öppning. Motståndarens set och reserver är hypoteser.' : '',
       report.modelBasis === 'observed-continuation' ? 'Bygger på den offentliga matchloggen. Motståndarens set och reserver är hypoteser.' : '',
       report.coverage?.scope === 'shortlisted-move-pairs'
@@ -67,19 +69,58 @@ function analyzeTab(kind) {
   });
 }
 
-document.querySelector('#from-tab').addEventListener('click', () => analyzeTab('saved'));
-document.querySelector('#from-room').addEventListener('click', () => analyzeTab('room'));
-document.querySelector('#from-client').addEventListener('click', () => analyzeTab('standard'));
-document.querySelector('#from-official').addEventListener('click', () => show(async token => {
+const inspect = () => show(async token => {
   const { input, verify } = await activeStandardClient(chrome.tabs, chrome.scripting, true);
   if (token !== generation) return {};
   watch(token, verify);
   const report = await requestInspection(input);
   await verify();
   const phase = { teampreview: 'Lagval', move: 'Dragval', switch: 'Tvingat byte' }[report.phase];
+  const sheet = report.opponentSheet?.map(set => [set.species, set.item, set.ability, set.nature, set.moves.join(', ')]
+    .filter(Boolean).join(' · ')).join('\n');
   return { reason: phase + ' · tur ' + report.cutoff.turn + ' · ' + report.visibleEvents + ' offentliga händelser\n' +
-    report.room + ' · ' + report.side + '\nLäget har kontrollerats av den lokala motorn.' };
-}));
+    report.room + ' · ' + report.side + (sheet ? '\n\nMotståndarens öppna lagblad\n' + sheet : '') };
+});
+
+const teams = document.querySelector('#saved-team');
+const review = () => show(async token => {
+  const { verify, read } = await activeOfficialReplay(chrome.tabs);
+  if (token !== generation) return {};
+  watch(token, verify);
+  return { reason: await read() };
+});
+const actions = {
+  official: ['Läs matchläge', inspect],
+  replay: ['Granska replay', review],
+  saved: ['Analysera sparat läge', () => analyzeTab('saved')],
+  room: ['Analysera lokalt rum', () => analyzeTab('room')],
+  standard: ['Analysera lokalt matchläge', () => analyzeTab('standard')],
+  teambuilder: ['Spara Teambuilder-lag', () => show(async () => ({
+    reason: (await saveTeambuilder(chrome.tabs, chrome.scripting, chrome.storage.local)) + ' lag har sparats lokalt i tillägget.',
+  }))],
+};
+const primary = document.querySelector('#context-action');
+let contextGeneration = 0;
+async function updateContext() {
+  const stamp = ++contextGeneration;
+  const kind = await activeContext(chrome.tabs, chrome.scripting).catch(() => 'file');
+  const stored = kind === 'official' ? await savedTeams(chrome.storage.local) : [];
+  if (stamp !== contextGeneration) return;
+  const action = actions[kind];
+  primary.hidden = !action;
+  primary.textContent = action?.[0] ?? '';
+  primary.onclick = action?.[1] ?? null;
+  document.querySelector('#from-file').hidden = kind !== 'file';
+  document.querySelector('#training').hidden = kind !== 'official';
+  document.querySelector('#team-choice').hidden = stored.length < 2;
+  const selected = teams.value;
+  teams.replaceChildren(new Option('Matcha automatiskt', ''), ...stored.map((team, index) => new Option(team.name, String(index + 1))));
+  if (selected && Number(selected) <= stored.length) teams.value = selected;
+}
+chrome.tabs.onActivated.addListener(updateContext);
+chrome.tabs.onUpdated.addListener(updateContext);
+updateContext();
+
 document.querySelector('#official-training').addEventListener('submit', event => {
   event.preventDefault();
   const consent = document.querySelector('#training-consent');
@@ -90,17 +131,12 @@ document.querySelector('#official-training').addEventListener('submit', event =>
     const { input, verify } = await activeStandardClient(chrome.tabs, chrome.scripting, true);
     if (token !== generation) return {};
     watch(token, verify);
-    const report = await requestTrainingAdvice(input, confirmed);
+    const saved = matchSavedTeam(await savedTeams(chrome.storage.local), input, teams.value);
+    const report = await requestTrainingAdvice(input, confirmed, fetch, saved);
     await verify();
     return report;
   });
 });
-document.querySelector('#from-replay').addEventListener('click', () => show(async token => {
-  const { verify, read } = await activeOfficialReplay(chrome.tabs);
-  if (token !== generation) return {};
-  watch(token, verify);
-  return { reason: await read() };
-}));
 addEventListener('pagehide', () => stopWatching?.());
 
 document.querySelector('#from-file').addEventListener('submit', event => {

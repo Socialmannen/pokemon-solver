@@ -8,19 +8,16 @@
 </head>
 <body>
   <h1>Showdown-analys</h1>
-  <button id="from-tab">Analysera sparad flik</button>
-  <button id="from-room">Analysera lokalt matchrum</button>
-  <button id="from-client">Analysera lokal Showdown-klient</button>
-  <button id="from-official">Läs officiellt matchläge</button>
-  <button id="from-replay">Granska officiell replay</button>
-  <details>
+  <button id="context-action" hidden></button>
+  <details id="training" hidden>
     <summary>Experimentellt träningsläge</summary>
     <form id="official-training" autocomplete="off">
       <label><input id="training-consent" type="checkbox" required> Jag spelar orankad träning med en motståndare som är införstådd med coachen.</label>
+      <label id="team-choice" hidden>Sparat lag <select id="saved-team"></select></label>
       <button>Visa träningsråd</button>
     </form>
   </details>
-  <form id="from-file">
+  <form id="from-file" hidden>
     <label for="capture-file">Sparad replayfil eller inspelning</label>
     <input id="capture-file" type="file" accept=".json,.log,.txt" required>
     <button>Analysera fil</button>

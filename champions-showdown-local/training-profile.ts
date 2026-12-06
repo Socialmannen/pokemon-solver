@@ -27,6 +27,25 @@ export function importTrainingTeam(text: string): Set[] {
   return own;
 }
 
+export function readOpponentSheet(state: Observation): Set[] | null {
+  if (!state.opponentSheet) return null;
+  const parsed = Teams.unpack(state.opponentSheet);
+  if (!parsed || parsed.length !== 6) throw new Error('Det öppna lagbladet saknar ett komplett sexmannalag.');
+  return parsed;
+}
+
+function sheetVariants(sheet: Set, candidates: WeightedSet[]): WeightedSet[] {
+  const moves = (set: Set) => set.moves.map(id).sort().join(',');
+  const matched = candidates.filter(set => id(set.item ?? '') === id(sheet.item ?? '') &&
+    id(set.ability ?? '') === id(sheet.ability ?? '') && moves(set) === moves(sheet) &&
+    (!sheet.nature || id(set.nature ?? '') === id(sheet.nature)) && (!sheet.gender || !set.gender || set.gender === sheet.gender));
+  if (matched.length) return matched.map(set => ({ ...set, ...sheet, evs: set.evs }));
+  // The sheet omits stat points. Use a catalog spread for this species when
+  // available and an explicit zero-point baseline otherwise.
+  return [{ ...sheet, nature: sheet.nature || candidates[0]?.nature || 'Hardy',
+    evs: candidates[0]?.evs ?? {}, weight: 1 }];
+}
+
 export function trainingCatalog(input?: { format: string; opponentSets: CatalogSet[] }) {
   if (input && (input.format !== format || !Array.isArray(input.opponentSets))) {
     throw new Error('Använd en Reg M-D-katalog från champions-coach import:sets.');
@@ -60,11 +79,18 @@ export function trainingModel(own: Set[], catalog: ReturnType<typeof trainingCat
   if (foePreview.length !== 6 || new Set(foePreview.map(id)).size !== 6) {
     throw new Error('Hela motståndarens lagförhandsvisning behöver synas i matchloggen.');
   }
-  const missing = foePreview.filter(name => !catalog.has(id(name)));
+  const sheet = readOpponentSheet(state);
+  const bySpecies = new Map(sheet?.map(set => [id(set.species), set]));
+  if (sheet && (bySpecies.size !== 6 || foePreview.some(name => !bySpecies.has(id(name))))) {
+    throw new Error('Det öppna lagbladet matchar inte den offentliga lagförhandsvisningen.');
+  }
+  const missing = foePreview.filter(name => !sheet && !catalog.has(id(name)));
   if (missing.length) throw new Error('Kompletta motståndarset saknas i den lokala katalogen för ' + missing.join(', ') + '. Lägg till en katalog med --opponents.');
   let candidates: Array<{ opponent: Set[]; weight: number }> = [{ opponent: [], weight: 1 }];
   for (const name of foePreview) {
-    const variants = catalog.get(id(name))!.slice(0, 12);
+    const knownSets = catalog.get(id(name)) ?? [];
+    const publicSet = bySpecies.get(id(name));
+    const variants = (publicSet ? sheetVariants(publicSet, knownSets) : knownSets).slice(0, 12);
     candidates = candidates.flatMap(({ opponent, weight }) => variants
       .filter(set => !set.item || !opponent.some(mon => id(mon.item ?? '') === id(set.item!)))
       .map(set => ({ opponent: [...opponent, set], weight: weight * set.weight })))

@@ -74,7 +74,7 @@ export function readStandardClient(allowedCommands, official) {
     if (!line.startsWith('|')) continue;
     const fields = line.split('|');
     const command = fields[1];
-    if (!allowed.has(command)) continue;
+    if (!allowed.has(command) || (command === 'showteam' && (!official || fields[2] === side))) continue;
     if (official && command === 'tier' && official.tiers.includes(fields[2])) fields[2] = official.tiers[0];
     const healthFields = ['switch', 'drag', 'replace'].includes(command) ? [[2, 4]] :
       ['-damage', '-heal', '-sethp'].includes(command) ? [[2, 3]] : [];

@@ -42,6 +42,8 @@ async function send(path, data) {
 async function main() {
   const training = process.argv.includes('--hosted-training-fixture');
   if (training || process.argv.includes('--hosted-fixture')) {
+    const coachPort = 48739;
+    const coachOrigin = 'http://127.0.0.1:' + coachPort;
     const folder = await mkdtemp(join(process.env.CHAMPIONS_BROWSER_PROFILE_ROOT || tmpdir(), 'champions-hosted-'));
     let browser, closeCoach;
     try {
@@ -53,24 +55,31 @@ async function main() {
       // A temporary test grant simulates activeTab after opening the actual toolbar popup.
       manifest.host_permissions.push('https://play.pokemonshowdown.com/*');
       manifest.permissions.push('tabs');
+      manifest.content_security_policy.extension_pages = manifest.content_security_policy.extension_pages.replace('48731', String(coachPort));
       await writeFile(manifestFile, JSON.stringify(manifest));
+      const protocolFile = join(copied, 'protocol.mjs');
+      await writeFile(protocolFile, (await readFile(protocolFile, 'utf8')).replace('48731', String(coachPort)));
       let serverArgs = ['--inspect-only'];
+      let team;
+      let opponentSheet;
       if (training) {
         const model = JSON.parse(await readFile(join(root, 'fixtures', 'move-model.json'), 'utf8'));
-        const own = join(folder, 'team.txt');
         const catalog = join(folder, 'opponents.json');
-        await writeFile(own, Teams.export(model.own));
+        team = Teams.pack(model.own);
+        opponentSheet = '|showteam|p2|' + Teams.pack(model.hypotheses[0].opponent.map(set =>
+          ({ ...set, name: '', evs: null, ivs: null })));
         await writeFile(catalog, JSON.stringify({ format: '[Gen 9 Champions] VGC 2026 Reg M-D',
           opponentSets: model.hypotheses[0].opponent.map(set => ({ ...set, weight: 1, completeness: 'complete' })) }));
-        serverArgs = ['--official-training', '--team', own, '--opponents', catalog];
+        serverArgs = ['--official-training', '--opponents', catalog];
       }
-      closeCoach = await start('server.ts', serverArgs, 'Local coach listening');
+      closeCoach = await start('server.ts', [...serverArgs, '--port', String(coachPort)], 'Local coach listening');
       browser = await chromium.launchPersistentContext(join(folder, 'profile'), { channel: 'chromium',
         chromiumSandbox: true, headless: true, timeout: 20_000,
         args: ['--disable-extensions-except=' + copied, '--load-extension=' + copied] });
       const move = JSON.parse(await readFile(join(root, 'fixtures', 'move-capture.json'), 'utf8'));
+      if (opponentSheet) move.lines.splice(move.lines.findIndex(line => line.startsWith('|turn|')), 0, opponentSheet);
       const preview = training && JSON.parse(await readFile(join(root, 'fixtures', 'preview-capture.json'), 'utf8'));
-      await verifyHostedFixture(browser, move, preview);
+      await verifyHostedFixture(browser, move, preview, team, coachOrigin);
     } finally {
       await browser?.close();
       await closeCoach?.();
@@ -132,7 +141,8 @@ async function main() {
           return battle.currentStep >= battle.stepQueue.length;
         }, room, { timeout: 7000 });
         await client.bringToFront();
-        await popup.locator('#from-client').evaluate(button => button.click());
+        await popup.waitForFunction(() => document.querySelector('#context-action').textContent === 'Analysera lokalt matchläge');
+        await popup.locator('#context-action').evaluate(button => button.click());
         await popup.waitForFunction(() => {
           const result = document.querySelector('#result').textContent;
           return result && !result.startsWith('Analyserar lokalt');
@@ -162,7 +172,7 @@ async function main() {
           const sent = popup.waitForRequest(request => request.url() === 'http://127.0.0.1:48731/recommend' &&
             request.method() === 'POST', { timeout: 7000 });
           const late = popup.waitForResponse(response => response.url() === 'http://127.0.0.1:48731/recommend', { timeout: 18_000 });
-          await popup.locator('#from-client').evaluate(button => button.click());
+          await popup.locator('#context-action').evaluate(button => button.click());
           await sent;
           await send('/packet', { phase, room, rqid: 301, join: false });
           await late;

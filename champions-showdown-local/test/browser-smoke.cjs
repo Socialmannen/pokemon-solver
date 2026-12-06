@@ -61,10 +61,10 @@ async function checkToolbar(browser, popup, extensionId, expected) {
       }
     };
     for (let attempt = 0; attempt < 40; attempt++) {
-      if (await evaluate("document.querySelector('#from-room') !== null")) break;
+      if (await evaluate("document.querySelector('#context-action')?.textContent === 'Analysera lokalt rum'")) break;
       await new Promise(resolve => setTimeout(resolve, 100));
     }
-    await evaluate("document.querySelector('#from-room').click()");
+    await evaluate("document.querySelector('#context-action').click()");
     let text;
     for (let attempt = 0; attempt < 100; attempt++) {
       text = await evaluate("document.querySelector('#result').textContent");
@@ -108,19 +108,21 @@ async function main() {
         const query = new URLSearchParams({ tab: source.tab, room: source.room });
         await tab.goto(origin + '/battle-coach?' + query);
         await tab.bringToFront();
-        await popup.locator('#from-room').evaluate(button => button.click());
+        await popup.waitForFunction(() => document.querySelector('#context-action').textContent === 'Analysera lokalt rum');
+        await popup.locator('#context-action').evaluate(button => button.click());
         await popup.waitForFunction(() => document.querySelector('#result').textContent.startsWith('Rekommendation'), null, { timeout: 25_000 });
         assert.equal(await popup.locator('#result').textContent(), saved);
         await checkToolbar(browser, popup, extensionId, saved);
         await tab.bringToFront();
-        await popup.locator('#from-room').evaluate(button => button.click());
+        await popup.locator('#context-action').evaluate(button => button.click());
         await popup.waitForFunction(() => document.querySelector('#result').textContent.startsWith('Rekommendation'), null, { timeout: 25_000 });
         if (phase === 'preview') {
           await tab.evaluate(() => history.replaceState(null, '', '?tab=capture-a&room=battle-invented-other'));
         } else if (phase === 'move') {
           await tab.goto(origin + '/capture?tab=' + source.tab);
           await tab.bringToFront();
-          await popup.locator('#from-tab').evaluate(button => button.click());
+          await popup.waitForFunction(() => document.querySelector('#context-action').textContent === 'Analysera sparat läge');
+          await popup.locator('#context-action').evaluate(button => button.click());
           await popup.waitForFunction(() => document.querySelector('#result').textContent.startsWith('Rekommendation'), null, { timeout: 25_000 });
           await tab.evaluate(() => {
             const element = document.querySelector('#showdown-observation');

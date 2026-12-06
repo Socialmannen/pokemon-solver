@@ -79,7 +79,7 @@ test('tab binding rejects a changed tab and never requests data from public URLs
     sendMessage: () => { throw new Error('Public tab must never receive an extension message'); } };
   await expect(activeCapture(blocked)).rejects.toThrow('lokal inspelningsflik');
   expect(manifest.host_permissions).toEqual(['http://127.0.0.1/*']);
-  expect(manifest.permissions).toEqual(['activeTab', 'scripting']);
+  expect(manifest.permissions).toEqual(['activeTab', 'scripting', 'storage']);
   expect('background' in manifest).toBe(false);
 });
 
