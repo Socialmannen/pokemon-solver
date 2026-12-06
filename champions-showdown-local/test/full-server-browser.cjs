@@ -151,11 +151,15 @@ async function main() {
       await writeFile(filename, JSON.stringify(model));
       const close = await start('bun', 'server.ts', ['--model', filename], 'Local coach listening');
       try {
-        const report = await analyze(popup, p1);
-        console.log(JSON.stringify({ phase, modelBasis: report.result.modelBasis, status: report.result.status,
-          phaseReported: report.result.phase, cutoff: report.observation.cutoff, advice: Boolean(report.result.recommendation),
-          wallMs: report.wallMs, engineMs: report.result.elapsedMs }));
-        if (check) await check(report);
+        const read = async () => {
+          const report = await analyze(popup, p1);
+          console.log(JSON.stringify({ phase, modelBasis: report.result.modelBasis, status: report.result.status,
+            phaseReported: report.result.phase, cutoff: report.observation.cutoff, advice: Boolean(report.result.recommendation),
+            reusedObservation: report.result.reusedObservation, wallMs: report.wallMs, engineMs: report.result.elapsedMs }));
+          return report;
+        };
+        const report = await read();
+        if (check) await check(report, read);
         return report.result;
       } finally {
         await close();
@@ -212,7 +216,7 @@ async function main() {
       await send(p2, '/choose ' + (knockout ? 'move 4, move 1 2' : 'move 4, move 2'), one.room);
       await p1.waitForFunction(id => globalThis.PS.room.request?.rqid > id, one.rqid, { timeout: 7000 });
       const two = await decision(p1, 'move');
-      await coach('move', async ({ result, expected, observation }) => {
+      await coach('move', async ({ result, expected, observation }, read) => {
         assert.equal(observation.cutoff.turn, 2);
         assert.equal(result.status, 'complete', result.reason);
         assert.equal(result.modelBasis, 'observed-continuation');
@@ -222,27 +226,63 @@ async function main() {
           body: JSON.stringify({ observation: missing, expected }) }).then(response => response.json());
         assert.equal(rejected.status, 'unmatched');
         assert.equal(rejected.recommendation, undefined);
-      });
-      await send(p1, '/choose ' + (knockout ? 'move 4, move 3 2' : 'move 1 1, move 1') + '|' + two.rqid, two.room);
-      await send(p2, '/choose ' + (knockout ? 'move 2, move 1 2' : 'move 2, move 1 1'), two.room);
-      const replacement = await decision(p1, 'switch');
-      const switched = await coach('move', async ({ result, observation }) => {
-        assert.equal(observation.cutoff.turn, 2);
-        assert.equal(observation.lines.some(line => line.startsWith('|faint|p1b:')), knockout);
-        if (knockout) {
-          const progress = observation.lines.slice(observation.lines.indexOf('|turn|2') + 1);
-          assert.ok(!progress.some(line => line.startsWith('|move|p1b:')), 'The knocked-out slot did not reveal its chosen move');
-        }
-        assert.equal(result.status, 'complete', result.reason);
-        assert.equal(result.phase, 'switch');
-        assert.equal(result.modelBasis, 'observed-continuation');
-        await send(p1, '/choose ' + result.recommendation.protocol + '|' + replacement.rqid, replacement.room);
-        await p1.waitForFunction(id => globalThis.PS.room.request?.rqid > id, replacement.rqid, { timeout: 7000 });
+        await send(p1, '/choose ' + (knockout ? 'move 4, move 3 2' : 'move 1 1, move 1') + '|' + two.rqid, two.room);
+        await send(p2, '/choose ' + (knockout ? 'move 2, move 1 2' : 'move 2, move 1 1'), two.room);
+        const replacement = await decision(p1, 'switch');
+        const switching = await read();
+        assert.equal(switching.observation.cutoff.turn, 2);
+        assert.equal(switching.observation.lines.some(line => line.startsWith('|faint|p1b:')), knockout);
+        assert.equal(switching.result.status, 'complete', switching.result.reason);
+        assert.equal(switching.result.phase, 'switch');
+        assert.equal(switching.result.reusedObservation, true);
+        await send(p1, '/choose ' + switching.result.recommendation.protocol + '|' + replacement.rqid, replacement.room);
         await popup.waitForFunction(() => document.querySelector('#result').textContent.includes('inaktuell'), null, { timeout: 7000 });
+        const three = await decision(p1, 'move');
+        const later = await read();
+        assert.equal(later.observation.cutoff.turn, 3);
+        assert.equal(later.result.status, 'complete', later.result.reason);
+        assert.equal(later.result.reusedObservation, true);
+
+        // A voluntary replacement on the pivot path and a second forced one on the knockout path.
+        await send(p1, '/choose ' + (knockout ? 'move 1 1, move 3' : 'switch 3, move 2') + '|' + three.rqid, three.room);
+        await send(p2, '/choose move 2, move 1 2', three.room);
+        if (knockout) {
+          const secondReplacement = await decision(p1, 'switch');
+          const pivot = await read();
+          assert.equal(pivot.result.status, 'complete', pivot.result.reason);
+          assert.equal(pivot.result.phase, 'switch');
+          assert.equal(pivot.result.reusedObservation, true);
+          await send(p1, '/choose ' + pivot.result.recommendation.protocol + '|' + secondReplacement.rqid, secondReplacement.room);
+        }
+        await p1.waitForFunction(id => globalThis.PS.room.request?.rqid > id, three.rqid, { timeout: 7000 });
+        await decision(p1, 'move');
+        const four = await read();
+        assert.equal(four.observation.cutoff.turn, 4);
+        assert.equal(four.result.status, 'complete', four.result.reason);
+        assert.equal(four.result.reusedObservation, true);
+        console.log(JSON.stringify({ reasonForFirstSwitch: knockout ? 'knockout' : 'pivot', turnFourAfterSecondSwitch: true }));
       });
-      console.log(JSON.stringify({ turnTwo: true, reasonForSwitch: knockout ? 'knockout' : 'pivot',
-        acceptedSyntheticReplacement: switched.status === 'complete', incompleteTurnRejected: true }));
+      if (!knockout) await coach('move', async ({ result, observation, expected }) => {
+        assert.equal(observation.cutoff.turn, 4);
+        assert.equal(result.status, 'complete', result.reason);
+        assert.equal(result.reusedObservation, false);
+        const lastSwitch = observation.lines.findLastIndex(line => line.startsWith('|switch|p1'));
+        assert.ok(lastSwitch > observation.lines.indexOf('|turn|3'));
+        const missing = { ...observation, lines: observation.lines.map((line, index) => index === lastSwitch ? '' : line) };
+        const rejected = await fetch(coachUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ observation: missing, expected }) }).then(response => response.json());
+        assert.equal(rejected.status, 'unmatched');
+        assert.equal(rejected.recommendation, undefined);
+        const four = await decision(p1, 'move');
+        await send(p1, '/choose ' + result.recommendation.protocol + '|' + four.rqid, four.room);
+        await send(p2, '/choose default', four.room);
+        await p1.waitForFunction(id => globalThis.PS.room.request?.rqid > id, four.rqid, { timeout: 7000 });
+        await popup.waitForFunction(() => document.querySelector('#result').textContent.includes('inaktuell'), null, { timeout: 7000 });
+        console.log(JSON.stringify({ coldTurnFourChoiceAccepted: true, missingHistoricalSwitchRejected: true }));
+      });
     }
+    await send(p1, '/forfeit', first.room);
+    await p1.waitForFunction(id => globalThis.PS.rooms[id]?.battle?.ended, first.room, { timeout: 7000 });
   } finally {
     await browser?.close();
     for (const close of stop.reverse()) await close();

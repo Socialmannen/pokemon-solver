@@ -114,5 +114,5 @@ test('preview uses public genders without a replay seed and first move requires 
   const wrongStats = structuredClone(frames[1]!);
   wrongStats.observation.own.request.side.pokemon[0]!.stats.spe += 1;
   expect(recommend(model, wrongStats.observation, wrongStats.expected).status).toBe('unmatched');
-  expect(recommend(model, frames[2]!.observation, frames[2]!.expected).status).toBe('model-required');
+  expect(recommend(model, frames[2]!.observation, frames[2]!.expected).status).toBe('unmatched');
 });

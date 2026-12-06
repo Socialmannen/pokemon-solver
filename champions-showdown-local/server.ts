@@ -1,4 +1,4 @@
-import { recommend, type Model } from './coach';
+import { recommend, type Model, type ObservationCheckpoint } from './coach';
 import { openLocalRoom } from './local-room';
 import { wireObservation } from './extension/protocol.mjs';
 
@@ -8,6 +8,7 @@ const args = Bun.argv.slice(2);
 const modelPath = args[args.indexOf('--model') + 1];
 if (!args.includes('--model') || !modelPath) throw new Error('Usage: bun run server.ts --model model.json [--capture observation.json] [--local-room]');
 const model = await Bun.file(modelPath).json() as Model;
+const checkpoint: ObservationCheckpoint = {};
 const capturePath = args.includes('--capture') ? args[args.indexOf('--capture') + 1] : undefined;
 const saved = capturePath ? await Bun.file(capturePath).json() : null;
 const capture = saved ? wireObservation(saved, { ...model.source, side: model.side, ...saved.cutoff,
@@ -47,7 +48,7 @@ const server = Bun.serve({ hostname, port, maxRequestBodySize: 2 * 1024 * 1024, 
       !request.headers.get('Content-Type')?.startsWith('application/json')) return reply({ error: 'Endast lokal tilläggsklient' }, 403);
   try {
     const body = await request.json();
-    return reply(recommend(model, body.observation, body.expected));
+    return reply(recommend(model, body.observation, body.expected, checkpoint));
   } catch (error) {
     return reply({ error: error instanceof Error ? error.message : String(error) }, 400);
   }
