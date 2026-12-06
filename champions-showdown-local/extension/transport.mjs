@@ -40,10 +40,20 @@ async function postObservation(path, input, fetcher, trainingConfirmed) {
   const expected = { room: input?.source?.room, tab: input?.source?.tab, capture: input?.source?.capture,
     side: input?.side, turn: input?.cutoff?.turn, through: input?.cutoff?.through, requestId: input?.own?.requestId };
   const observation = wireObservation(input, expected);
-  const response = await fetcher(origin + path, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'omit', redirect: 'error',
-    body: JSON.stringify({ expected, observation, trainingConfirmed }),
-  });
+  const body = JSON.stringify({ expected, observation, trainingConfirmed });
+  let response;
+  try {
+    response = await fetcher(origin + path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'omit', redirect: 'error', body,
+    });
+  } catch (cause) {
+    const commands = {
+      '/inspect': 'bun run server.ts --inspect-only',
+      '/training': 'bun run server.ts --model "sökväg till training-model.json" --official-training',
+      '/recommend': 'bun run server.ts --model "sökväg till modellfilen"',
+    };
+    throw new Error(`Ingen kontakt med den lokala motorn på ${origin}. Kontrollera att den körs i champions-showdown-local med ${commands[path]}.`, { cause });
+  }
   const result = await response.json();
   if (!response.ok) throw new Error(result.error ?? 'Lokal analys misslyckades');
   return result;

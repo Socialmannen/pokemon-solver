@@ -82,6 +82,17 @@ test('classic hosted team preview is readable before a pick, including in the si
   expect(read(publicCommands, official)).toEqual({ unavailable: 'ended' });
 });
 
+test('loopback transport failures give mode-specific guidance and preserve server refusals', async () => {
+  const source = { room: 'battle-' + id, tab: 'official-client', capture: 'official-client' };
+  const input = { ...snapshot, source, own: { ...snapshot.own, source } };
+  const offline = async () => { throw new TypeError('Failed to fetch'); };
+  await expect(requestTrainingAdvice(input, true, offline))
+    .rejects.toThrow(/127\.0\.0\.1:48731.*--official-training/);
+  await expect(requestInspection(input, offline)).rejects.toThrow('--inspect-only');
+  const refusal = async () => Response.json({ error: 'Modellen gäller ett annat rum' }, { status: 409 });
+  await expect(requestTrainingAdvice(input, true, refusal)).rejects.toThrow('Modellen gäller ett annat rum');
+});
+
 test('replay review summarizes a completed doubles log without account names or chat', () => {
   const result = reviewReplay(replay);
   expect(result).toContain('Avslutad Reg M-D-dubbel');
