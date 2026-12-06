@@ -35,7 +35,16 @@ foreach ($image in Get-ChildItem -LiteralPath $Directory -Filter 'frame-*.png' |
         try {
             $result = Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
             $lines = @($result.Lines | ForEach-Object { $_.Text })
-            [Console]::WriteLine((@{ frame = $image.BaseName; lines = $lines } | ConvertTo-Json -Compress))
+            $row = @{ frame = $image.BaseName; lines = $lines }
+            if ($env:CHAMPIONS_OCR_WORD_BOXES -eq '1') {
+                $row.words = @($result.Lines | ForEach-Object {
+                    $_.Words | ForEach-Object {
+                        $box = $_.BoundingRect
+                        @{ text = $_.Text; x = $box.X; y = $box.Y; width = $box.Width; height = $box.Height }
+                    }
+                })
+            }
+            [Console]::WriteLine(($row | ConvertTo-Json -Depth 4 -Compress))
         } finally { $bitmap.Dispose() }
     } finally { $stream.Dispose() }
 }

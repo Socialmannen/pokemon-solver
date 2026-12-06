@@ -51,22 +51,66 @@ test('timed observations produce a verified legal pair through the public CLI an
   battle.makeRequest('move');
   scenario.battle = battle.toJSON();
   const data = observations(model);
+  const exporterModule = '../../champions-video-lokal/src/decision-request.mjs';
+  const { createDecisionRequestExporter } = await import(exporterModule) as {
+    createDecisionRequestExporter: () => { update: (frame: Observation) => {
+      rows: Observation[];
+      context?: typeof context;
+    } };
+  };
+  const panel = (value: unknown) => ({ status: 'observed', confidence: 1, value });
+  const panels = Object.fromEntries(([model.player, model.player === 'p1' ? 'p2' : 'p1'] as const)
+    .flatMap((side, index) => (data.payload.active[side] ?? []).map((active: { hpRecordId: string; species: string; status: string; boosts: unknown }, slot: number) => {
+      const region = index === 0 ? 'player' : 'opponent';
+      const hp = data.rows.find(row => row.id === active.hpRecordId)?.observation as { hpPercent: unknown };
+      return [region + '_' + (slot + 1), panel({ ...active, hpPercent: hp.hpPercent })];
+    })));
+  const options = (slot: 'slot1' | 'slot2') => panel({ complete: true,
+    options: data.payload.ownChoices[slot].map(choice => ({ ...choice, targetVerified: true })) });
+  const exporter = createDecisionRequestExporter();
+  const frame = (index: number, phase: string) => ({
+    ...data.anchor, id: 'synthetic-panel-' + index, observedAt: new Date(Date.parse(decisionAt) + index * 250).toISOString(),
+    mediaTimeSeconds: 12 + index / 4, presentedFrames: index,
+    coverage: { frame: 'clear', regions: { move_menu_panels: 'observed' } },
+    observation: { region: 'move_menu_panels', status: 'observed', stable: true, value: { phase,
+      panels: { ...panels, player: panel(model.player), field: panel(data.payload.field), slot1: options('slot1'), slot2: options('slot2') } } },
+    provenance: { role: 'input', fixture: true },
+  });
+  expect(exporter.update(frame(0, 'move')).rows).toHaveLength(0);
+  const opened = exporter.update(frame(1, 'move'));
+  expect(opened.rows).toHaveLength(5);
+  if (!opened.context) throw new Error('Camera exporter did not produce a decision context');
+  const freshFrame = frame(2, 'move');
+  const fresh = exporter.update(freshFrame);
+  const cameraRows = [...opened.rows, ...fresh.rows];
+  const checked = prepareVideoDecision(model, jsonl(cameraRows), opened.context);
+  if (checked.status !== 'ready') throw new Error(checked.reason);
+  const publication = { ...opened.context, decisionAt: freshFrame.observedAt, decisionMediaTimeSeconds: freshFrame.mediaTimeSeconds };
+  expect(verifyVideoPublication(checked.report, jsonl(cameraRows), publication)).toMatchObject({ status: 'current' });
+  const closedFrame = frame(3, 'forced_switch');
+  const closed = exporter.update(closedFrame);
+  expect(verifyVideoPublication(checked.report, jsonl([...cameraRows, ...closed.rows]), {
+    ...publication, decisionAt: closedFrame.observedAt, decisionMediaTimeSeconds: closedFrame.mediaTimeSeconds,
+  })).toMatchObject({ code: 'stale-publication' });
   const temporary = mkdtempSync(join(tmpdir(), 'champions-video-decision-'));
   try {
     const input = join(temporary, 'model.json');
     const replay = join(temporary, 'video.jsonl');
     const timing = join(temporary, 'context.json');
     writeFileSync(input, JSON.stringify({ ...model, search: { ...model.search, samplesPerRound: 1 } }));
-    writeFileSync(replay, jsonl(data.rows));
-    writeFileSync(timing, JSON.stringify(context));
+    const publicationFile = join(temporary, 'publication.json');
+    writeFileSync(replay, jsonl(cameraRows));
+    writeFileSync(timing, JSON.stringify(opened.context));
+    writeFileSync(publicationFile, JSON.stringify(publication));
     const process = Bun.spawn([Bun.argv[0]!, 'run', 'src/cli.ts', 'analyze', '--input', input, '--replay', replay,
-      '--replay-context', timing, '--video-decision', '--hp-only', '--max-depth', '1', '--node-budget', '1200', '--time-ms', '8000', '--json'],
+      '--replay-context', timing, '--video-decision', '--video-publication-context', publicationFile, '--hp-only', '--max-depth', '1', '--node-budget', '1200', '--time-ms', '8000', '--json'],
     { stdout: 'pipe', stderr: 'pipe' });
     const [code, stdout, stderr] = await Promise.all([process.exited, new Response(process.stdout).text(), new Response(process.stderr).text()]);
     if (code !== 0) throw new Error(stderr || stdout);
     const report = JSON.parse(stdout);
     expect(report.status).toBe('complete');
     expect(report.videoDecision.turn).toBe(4);
+    expect(report.publication.status).toBe('current');
     expect(report.videoDecision.active.p2[0].hpPercent).toEqual({ min: 0, max: 2 });
     expect(report.videoDecision.requestCoverage.regions.move_request).toBe('observed');
     expect(report.videoDecision.active.p2[0].hpCoverage.regions.hp_opponent_1).toBe('observed');

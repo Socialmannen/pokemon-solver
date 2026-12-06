@@ -78,7 +78,7 @@ Svår vit stridstext på mättad bakgrund kan behöva två kompletterande färgf
 
 Färgfiltren kräver det exakta dragnamnet i två bildrutor och ordet used tillsammans med ett entydigt dragnamn i ett annat OCR-spår. Mediatiden blir tidpunkten för den sista bekräftande rutan. Ett ensamt ord som Power räcker inte.
 
-Automatiska terminalrader har okänd tur. Webbsidan tar emot ett manuellt turnummer. Avläsaren exporterar HP för båda egna positionerna och kan tidsstämpla utförda drag och byten. Den saknar automatisk avläsning av dragmenyns öppning och stängning, valbara drag, aktiv väljande position och tillåtna eller markerade mål.
+Automatiska terminalrader har okänd tur. Webbsidan tar emot ett manuellt turnummer. Avläsaren exporterar HP för båda egna positionerna och kan tidsstämpla utförda drag och byten. Panelskannern nedan kan också exportera partiella menyobservationer. En fullständig dragbegäran kräver verifierade uppgifter för båda egna platserna.
 
 
 ## Kontrakt för dragmotorns import
@@ -88,3 +88,18 @@ Formatet är **champions-observation/1**. Se schema/observation-v1.schema.json o
 Match-ID och verifierad identitet kan anges i matchId och observation.subject. Automatisk HP-avläsning verifierar panelpositionen men identifierar i den här versionen ingen Pokémon eller tur. Positionerna är hp_player_1, hp_player_2, hp_opponent_1 och hp_opponent_2. En saknad, skymd eller oläsbar panel markeras som unknown. En stabil synlig grå panel kan ge 0 % om siffran går att läsa.
 
 Pelipper-exemplet visar en läsbar Drizzle-aktivering och en missad bild med okänd aktivering. Körkommandot använder samma beslutsgräns för båda varianterna och lämnar ute både testfacit och senare mediatid. En missad bildruta ska inte användas som bevis för att Drizzle uteblev.
+
+## Verifierade dragbegäranden
+
+Kör panelskannern på samma upprätade fil som HP-avläsaren. Filmen och panelraderna kan sparas i en separat lokal analysmapp.
+
+    node .\scan-decision-panels.mjs <ffmpeg.exe> <video.mp4> <paneler.jsonl> <match-id>
+    node .\export-move-requests.mjs <paneler.jsonl> <utdata-prefix>
+
+Panelskannern kan känna igen Fight-knappen, läsa delar av draglistan och rapportera markerade positioner i den engelska dubbellayoutens målpanel. Positionerna anges relativt spelarens skärm. Drag utan entydig text lämnas utanför listan. Panelraderna har okänd tur, okänd väljande position och okända tillåtna mål per drag. De räcker därför inte till en komplett dragbegäran. En synlig markering i målpanelen belägger bara det markerade målet i den rutan. Övriga mål, frånvarande effekter, statsteg och tur får inget standardvärde.
+
+Exporten tar samma tidsstämplade observationsformat, champions-observation/1, med regionen move_menu_panels. En verifierad panelrad har källtyp file, camera eller display, källetikett, match-ID, källgeneration, tidsstämpel med tidszon, mediatid och känd tur. Regionens täckning ska vara clear och observed, raden ska vara stabil och konfidensen minst 0,85. value.phase är move under den verifierade valfasen, även när en målpanel är öppen. En verifierad closed, forced_switch, resolution eller preview stänger begäran. En osäker ruta drar tillbaka den aktiva begäran med en okänd fas. Källbyte, turbyte och luckor över 0,75 s nollställer bevisen.
+
+value.panels kan bära player, field, player_1, player_2, opponent_1, opponent_2, slot1 och slot2. Varje panelvärde har status, confidence och value. Båda egna dragpanelerna måste ha complete=true och en lista options där varje kombination har move, targetLoc och targetVerified=true. Positionerna +1/+2 avser motståndarplatser, −1/−2 egna platser och 0 gäller drag där motsvarande simulatorval saknar explicit mål. Fältpanelen anger väder, terräng samt återstående varaktighet för Trick Room och båda sidors Tailwind. Varje aktiv position anger species, status, alla sju statsteg och ett HP-intervall. Ett utelämnat panelvärde får användas i samma valfas i högst 3,5 s medan synliga rutor fortsätter att bekräfta fasen. Varje panelvärde måste bekräftas vid två olika mediatider.
+
+En komplett bildserie ger fyra HP-rader knutna till begäran, en move_request med payloadversion champions-move-decision/1 och en beslutsgräns i *-beslut.jsonl. Följande giltiga rutor ger decision_phase så att motorn kan verifiera att begäran fortfarande är öppen. För ett påhittat positivt prov finns generatorn examples/invented-move-panels.mjs och testet tests/decision-request.test.mjs.
