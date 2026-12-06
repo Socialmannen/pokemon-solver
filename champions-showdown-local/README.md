@@ -32,6 +32,20 @@ Om simuleringen saknar en kompatibel hypotes kan träningsläget visa **Prelimin
 bun run server.ts --official-training --team "$env:USERPROFILE\team.txt" --opponents ".\catalogs\reg-md-doubles.json"
 ```
 
+#### Smogon och PKMN
+
+Vid kontrollen 6 december 2026 saknades den exakta M-D-filen både i PKMN:s set- och exempellagsindex. Reg M-C har publicerade exempellag. Importen kontrollerar hela lag i både källformatet och pinnad M-D och exporterar unika, kompletta set till en valfri lokal katalog. Resultatet behåller M-C som källformat. Modellvikten är likformig över distinkta set per form. Kontrollen gav 77 unika set från 13 lag och täckte 38 av 319 valbara arter och former i den pinnade validatorn. Nämnaren omfattar former som har minst en validatorgodkänd startuppsättning, utan rena stridsformer. [PKMN:s set-API](https://pkmn.github.io/smogon/data/sets/) · [PKMN:s exempellag för Reg M-C](https://data.pkmn.cc/teams/gen9championsvgc2026regmc.json)
+
+Hämta och konvertera exempeldata från `champions-showdown-local`.
+
+```powershell
+Invoke-WebRequest "https://data.pkmn.cc/teams/gen9championsvgc2026regmc.json" -OutFile "$env:TEMP\reg-mc-sample-teams.json"
+bun run ../champions-coach/tools/import-pkmn-teams.ts gen9championsvgc2026regmc "$env:TEMP\reg-mc-sample-teams.json" "$env:TEMP\reg-mc-examples-validated-for-reg-md.json"
+bun run server.ts --official-training --opponents "$env:TEMP\reg-mc-examples-validated-for-reg-md.json"
+```
+
+Smogons novemberfil för Reg M-C innehåller separata fördelningar för bland annat drag, föremål, förmågor och statsspridningar. Spara den som Reg M-C-underlag för framtida modellering. Exempellagsimporten använder hela set och tar ingen statistik från chaos-filen. [Smogons Reg M-C-statistik för november 2026](https://www.smogon.com/stats/2026-11/chaos/gen9championsvgc2026regmc-0.json)
+
 `node test/standard-client-browser.cjs --hosted-training-fixture` startar motorn med en syntetisk lagimport och lokal katalog. Provet kontrollerar lagval och dragpar i två separata fiktiva rum, avstående när ett set saknas och att gamla råd försvinner.
 
 ## Kör lokalt
