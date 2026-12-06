@@ -4,6 +4,7 @@ const { once } = require('node:events');
 const { mkdtemp, readFile, rm, writeFile } = require('node:fs/promises');
 const { join, resolve } = require('node:path');
 const { tmpdir } = require('node:os');
+const { setTimeout: delay } = require('node:timers/promises');
 const { chromium } = require(process.env.CHAMPIONS_PLAYWRIGHT_MODULE || 'playwright');
 
 const root = resolve(__dirname, '..');
@@ -122,10 +123,14 @@ async function main() {
     const preview = await fixture('preview');
     const p1 = await prepareClient(browser, actors[0], Teams.pack(preview.own));
     const p2 = await prepareClient(browser, actors[1], Teams.pack(preview.hypotheses[0].opponent));
+    let lastChallengeAt = -Infinity;
     async function challenge() {
+      // The official server rejects repeat challenges from one user within ten seconds.
+      await delay(Math.max(0, 10_500 - (performance.now() - lastChallengeAt)));
       await send(p1, '/challenge ' + actors[1] + ', ' + format);
       await p2.waitForFunction(name => Object.values(globalThis.PS.rooms).some(room => room.challenged && room.pmTarget?.toLowerCase().trim() === name.toLowerCase()),
         actors[0], { timeout: 8000 });
+      lastChallengeAt = performance.now();
       await send(p2, '/accept ' + actors[0]);
       const match = await decision(p1, 'team');
       console.log(JSON.stringify({ fullServer: true, stage: 'team', rqid: match.rqid }));
