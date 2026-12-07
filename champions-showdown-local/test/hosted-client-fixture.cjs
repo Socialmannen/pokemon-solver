@@ -182,8 +182,14 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
     assert.equal(output.hypothesisSource, 'open-team-sheet');
     assert.equal(output.ownTeamSource, 'showdown-teambuilder');
     assert.equal(output.recommendation.protocol.split(', ').length, 2);
+    const { lottery, heuristic } = output.recommendation;
+    assert.ok(lottery.best - heuristic <= lottery.tolerance + 1e-9);
+    assert.ok(output.coverage.ownPairs > 0);
+    assert.ok(output.coverage.replyPairsPerScenario[0] >= 2);
+    assert.ok(output.coverage.samplesPerBranch >= 2);
     await current();
     assert.ok((await popup.locator('#result').textContent()).includes(output.recommendation.label));
+    assert.match(await popup.locator('#result').textContent(), /Förväntat positionsvärde.*poäng/);
 
     await mutate(() => { PS.room.choices.current = { move: 1 }; });
     await previous();

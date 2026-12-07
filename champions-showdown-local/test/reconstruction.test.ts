@@ -4,7 +4,6 @@ import { PRNG } from '../../champions-coach/node_modules/pokemon-showdown/dist/s
 import catalog from '../catalogs/reg-md-doubles.json';
 import { applyStep, modelBattle, publicLog, recommend, start, type Scenario, type Set } from '../coach';
 import { readObservation } from '../extension/protocol.mjs';
-import { wastesFakeOutOnGhost } from '../move-targets';
 import { continueFromObservation } from '../observed-turns';
 import { preliminaryMoves } from '../preliminary';
 import { fixturesModel, snapshot, threeFixtures } from './fixtures';
@@ -19,8 +18,6 @@ test('Rillaboom Fake Out checks both Basculegion formes by slot, and Scrappy byp
     const model = { ...fixturesModel, own, hypotheses: [{ id: species, opponent, weight: 1 }] };
     const battle = start(own, opponent, model.side, [1, 2, 3, 4]);
     applyStep(battle, { p1: 'team 1234', p2: 'team 1234' });
-    expect(wastesFakeOutOnGhost(battle, 'p1', 'move 1 2, move 2')).toBe(true);
-    expect(wastesFakeOutOnGhost(battle, 'p1', 'move 1 1, move 2')).toBe(false);
     const immune = Battle.fromJSON(structuredClone(battle.toJSON()));
     applyStep(immune, { p1: 'move 1 2, move 2', p2: 'move 4, move 1 1' });
     expect(immune.log.some(line => line.startsWith('|-immune|p2b: Reserv'))).toBe(true);
@@ -28,19 +25,16 @@ test('Rillaboom Fake Out checks both Basculegion formes by slot, and Scrappy byp
       moves: ['Fake Out', 'Double-Edge', 'Protect', 'Sucker Punch'] } as Set, ...own.slice(1)];
     const scrappyBattle = start(scrappy, opponent, model.side, [1, 2, 3, 4]);
     applyStep(scrappyBattle, { p1: 'team 1234', p2: 'team 1234' });
-    expect(wastesFakeOutOnGhost(scrappyBattle, 'p1', 'move 1 2, move 2')).toBe(false);
     applyStep(scrappyBattle, { p1: 'move 1 2, move 2', p2: 'move 4, move 1 1' });
     expect(scrappyBattle.log.some(line => line.startsWith('|-damage|p2b: Reserv|'))).toBe(true);
 
     const { observation, expected } = snapshot(battle, model, 1);
     const simulated = recommend(model, observation, expected);
     expect(simulated.status).toBe('complete');
-    expect(simulated.recommendation?.protocol).not.toStartWith('move 1 2,');
+    expect(battle.p1.choose(simulated.recommendation!.protocol!)).toBe(true);
     const preliminary = preliminaryMoves(own, readObservation(observation, expected), 'Test');
     expect(preliminary?.recommendation.protocol).not.toStartWith('move 1 ');
     expect(preliminary?.recommendation.label).toMatch(/motståndarplats [12]/);
-    battle.p2.active[1]!.setType('Water');
-    expect(wastesFakeOutOnGhost(battle, 'p1', 'move 1 2, move 2')).toBe(false);
   }
 }, 30_000);
 

@@ -5,9 +5,9 @@ import { rankPreview, type PreviewInput } from '../champions-coach/src/preview';
 import { searchOneTurn } from '../champions-coach/src/simulator';
 import { enumerateChoices, enumerateReplacements } from '../champions-coach/src/choices';
 import { TeamValidator } from '../champions-coach/node_modules/pokemon-showdown/dist/sim/team-validator.js';
-import { format, ownRequest, publicProtocol, readObservation, version } from './extension/protocol.mjs';
+import { format, officialCapture, ownRequest, publicProtocol, readObservation, version } from './extension/protocol.mjs';
 import { continueFromObservation, observedMega, openingPrefix, type ReconstructionDiagnostics } from './observed-turns';
-import { wastesFakeOutOnGhost } from './move-targets';
+import { chooseExpectedMove, moveCoverage, moveDecisionSeed } from './move-ranking';
 import { damageShortlist } from './damage-shortlist';
 
 export const formatid = 'gen9championsvgc2026regmd';
@@ -187,6 +187,7 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
   const publicPreview = cutoff.turn === 0 && !observation.events.includes('|start') &&
     observation.events.some(line => /^\|teampreview(?:\||$)/.test(line));
   const phase = request?.mode ?? (publicPreview ? 'teampreview' : null);
+  const expectedMoves = phase === 'move' && observation.source.capture === officialCapture;
   if (!phase) return { status: 'observation-only', reason: 'En egen request behövs för att verifiera drag och byten', cutoff };
   if (phase === 'teampreview' && request && request.maxTeamSize !== 4) {
     return { status: 'unmatched', reason: 'Coachen behöver ett verifierat val av fyra Pokémon', cutoff };
@@ -311,13 +312,11 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
       const ordinary = choices.find(choice => !choice.protocol.includes(' mega'));
       return [...new Set([ordinary, ...slots, ...choices].filter(choice => choice !== undefined))].slice(0, Math.max(maxPairs, 1 + slots.length));
     };
-    if (side !== model.side) return withMegaCoverage(legal);
-    const useful = legal.filter(choice => !compatible.every(candidate => wastesFakeOutOnGhost(candidate.battle, side, choice.protocol)));
-    const eligible = useful.length ? useful : legal;
-    if (!options?.damageShortlist) return withMegaCoverage(eligible);
-    const ranked = damageShortlist(eligible, maxPairs, side, compatible.map(({ battle, hypothesis }) =>
+    if (expectedMoves) return moveCoverage(battle, side, legal, maxPairs);
+    if (side !== model.side || !options?.damageShortlist) return withMegaCoverage(legal);
+    const ranked = damageShortlist(legal, maxPairs, side, compatible.map(({ battle, hypothesis }) =>
       ({ battle, weight: hypothesis.weight })), performance.now() + 120);
-    return withMegaCoverage([...new Set([...ranked, ...eligible])]);
+    return withMegaCoverage([...new Set([...ranked, ...legal])]);
   };
   const scenarios = compatible.map(({ hypothesis, battle }) => ({ setId: hypothesis.id, battle: battle.toJSON(),
     opponentChoices: phase === 'move' ? shortlist(battle, other(model.side)) : undefined }));
@@ -338,17 +337,25 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
     maxDepth: 1, minSamples: 2, nodeBudget,
     timeMs: options?.damageShortlist ? Math.max(1, 8_000 - (performance.now() - searchStarted)) : options?.searchMs ?? 8_000, seed: 116 },
     weights, evaluatePosition);
-  const best = search.minimumSamplesComplete ? rankCandidates(search.rows).robust[0] : null;
-  if (!best?.protocol) return { status: 'incomplete', reason: 'Sökbudgeten räckte inte till motdragen i kortlistan', cutoff };
+  if (!search.minimumSamplesComplete) return { status: 'incomplete', reason: 'Sökbudgeten räckte inte till motdragen i kortlistan', cutoff };
+  const robust = expectedMoves ? undefined : rankCandidates(search.rows).robust[0];
+  const recommendation = expectedMoves
+    ? chooseExpectedMove(search.rows, moveDecisionSeed(observation.source.room, model.side, cutoff.turn, cutoff.requestId))
+    : robust?.protocol ? { protocol: robust.protocol, label: robust.ownPair, heuristic: robust.value } : null;
+  if (!recommendation) return { status: 'incomplete', reason: 'Sökningen gav inget rangordnat dragpar', cutoff };
   if (observedModel && phase === 'switch' && compatible.some(({ battle }) =>
-    !enumerateReplacements(battle, model.side).some(choice => choice.protocol === best.protocol))) {
+    !enumerateReplacements(battle, model.side).some(choice => choice.protocol === recommendation.protocol))) {
     return { status: 'unmatched', reason: 'Inget byte kunde verifieras i alla kompatibla scenarier', cutoff };
   }
   return { status: 'complete', format, phase, cutoff, compatible: compatible.length,
-    recommendation: { protocol: best.protocol, label: best.ownPair, heuristic: best.value },
+    recommendation,
     ...(options?.keepProgress ? { searchPartial: search.attempted < nodeBudget } : {}),
     coverage: { scope: ownChoices ? 'shortlisted-move-pairs' : 'enumerated-forced-replacements',
       maxPairsPerSide: ownChoices ? Math.max(ownChoices.length, ...scenarios.map(scenario => scenario.opponentChoices?.length ?? 0)) : null,
+      ...(expectedMoves ? { ownPairs: ownChoices!.length, replyPairsPerScenario: [
+        Math.min(...scenarios.map(scenario => scenario.opponentChoices!.length)),
+        Math.max(...scenarios.map(scenario => scenario.opponentChoices!.length)),
+      ] } : {}),
       samplesPerBranch: search.samplesPerBranch, totalBranches: search.totalBranches },
     ...(observedModel ? { modelBasis: observedOpening ? 'observed-opening' : 'observed-continuation',
       reusedObservation: reused.length > 0, reconstructionPartial: reconstructionIncomplete || Boolean(diagnostics.limited),

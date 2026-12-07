@@ -96,7 +96,12 @@ function reportText(report) {
       report.analysisOngoing ? 'Analysen fortsätter i bakgrunden.' : '',
       report.modelBasis === 'observed-opening' ? 'Tur ett utifrån synlig öppning. Motståndarens set och reserver är hypoteser.' : '',
       report.modelBasis === 'observed-continuation' ? 'Bygger på den offentliga matchloggen. Motståndarens set och reserver är hypoteser.' : '',
-      report.coverage?.scope === 'shortlisted-move-pairs'
+      recommendation.lottery ? 'Förväntat positionsvärde ' + recommendation.heuristic.toFixed(2) +
+        ' · bäst ' + recommendation.lottery.best.toFixed(2) + ' poäng' : '',
+      report.coverage?.replyPairsPerScenario ? report.coverage.ownPairs + ' egna dragpar · ' +
+        report.coverage.replyPairsPerScenario.join('–') + ' motdrag per scenario · ' +
+        report.coverage.samplesPerBranch + ' slumputfall per kombination.' :
+        report.coverage?.scope === 'shortlisted-move-pairs'
         ? 'Upp till ' + report.coverage.maxPairsPerSide + ' föreslagna dragpar per sida.' : '',
   ].filter(Boolean).join('\n') : [
     report.reason ?? 'Inget råd kunde verifieras.',
