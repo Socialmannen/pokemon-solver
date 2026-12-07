@@ -28,3 +28,7 @@ declare module 'pokemon-showdown' {
   export class TeamValidator { constructor(format: string); validateTeam(team: unknown[]): string[] | null; validateSet(set: unknown, teamHas: Record<string, number>): string[] | null; }
   export const Dex: any;
 }
+
+declare module 'pokemon-showdown/dist/sim/battle.js' {
+  export function extractChannelMessages(message: string, channels: number[]): Record<number, string[]>;
+}

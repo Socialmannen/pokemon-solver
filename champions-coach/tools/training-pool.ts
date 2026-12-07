@@ -110,8 +110,26 @@ export function makeTrainingPool(known: Entry[]) {
     throw new Error('Unable to build legal team from generated catalog');
   }
 
+  function inferRoster(roster: string[], rng: PRNG): Entry[] {
+    const usedItems = new Set<string>();
+    return roster.map(name => {
+      const template = templates.find(candidate => candidate.form.key === id(name));
+      if (!template) throw new Error('No legal set hypothesis for visible species ' + name);
+      const variants = knownVariants.get(template.form.key);
+      const entry = structuredClone(variants && rng.random() < 0.25 ? pick(variants, set => set.setWeight, rng) :
+        generate(template.form, rng, 6) ?? template.fallback);
+      if (entry.item && usedItems.has(id(entry.item)) && !template.form.items.includes('')) {
+        throw new Error('Conflicting mandatory items in inferred team');
+      }
+      if (entry.item && usedItems.has(id(entry.item))) entry.item = '';
+      if (entry.item) usedItems.add(id(entry.item));
+      return entry;
+    });
+  }
+
   return {
     drawTeam,
+    inferRoster,
     metadata: {
       source: usageSnapshot.source, date: usageSnapshot.date, games: usageSnapshot.games,
       usageWeights: weights.size, matchedUsageWeights: templates.filter(({ form }) => weights.has(form.key)).length,

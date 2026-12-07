@@ -155,3 +155,17 @@ bun test
 Varje par använder samma lag och stridsfrö med policyerna på varsin sida i de två matcherna. Policyfröna har egna strömmar. I experimentet lottas hela lagplaner, drag, byten och tvingade ersättare. Samma enklare team-preview-policy används av båda sidor utifrån deras egna lag. En ensam skrivare samlar resultaten efter par-ID i en ny JSONL-fil. Loggen innehåller lag, val och vikter per runda samt Showdowns händelser.
 
 Utveckling rangordnar kandidatpolicyer med genomsnittlig matchpoäng minus L2-straff mot frysta exponentpolicyer 1 och 4,8. Använd `--regularization` för styrkan och `--policies` för en egen JSON-array med kandidatvikter. Varje kandidat har `name`, `exponent` och valfria `intercept`, `penalty`, `switchBias`, `megaBias`, `interaction` och `temperature`. Gränsvärden kontrolleras vid start. Efter urval körs bara den valda kandidaten på en annan fröström och en disjunkt uppsättning basarter, så lag och set hålls isär. Försöket stannar vid den förvalda budgeten. Avkortade par redovisas separat. Intervallen bygger på parpoäng och beskriver osäkerheten i den genererade testfördelningen.
+
+### Experiment med positionsvärdenät
+
+```powershell
+bun run build:sim
+bun run tools/train-value.ts runs/value-pilot-67381 --pilot
+bun run tools/train-value.ts runs/value-67381
+```
+
+Använd en ny utdatakatalog per körning. Experimentet tränar ett litet nät med 12 dolda noder och sparar `checkpoint.json`, tre JSONL-filer med positioner och `summary.json` under den lokala, git-ignorerade katalogen. Frö 67381 och tre workers används i båda körningarna. Huvudprovet tilldelar 60, 15 och 18 matchpar till träning, validering och sluttest. En kontroll stoppar lagöverlapp mellan delarna. Speglade matcher hålls ihop och hela paret utgår om någon match saknar ett slutresultat. Sluttestet använder två andra referenspolicyer.
+
+Samma versionssatta encoder används i självspel och i jämförelsen. Den läser exakta egna värden, motståndarens synliga HP och tillstånd från Showdowns offentliga logg samt viktade antaganden för synliga arter från lokala katalogen. Annars används artens basvärden. Checkpointen innehåller kontrollsumman för katalogen. Den okända motståndarens exakta set och matchfrö ingår inte i indatan.
+
+A/B-provet jämför endast det första dragparet, med samma kortlista av lagliga gemensamma val, motdrag, simuleringsfrön och budget. Motståndarhypoteserna byggs från lagvisning och leads och kontrolleras mot synliga öppningseffekter. Öppningar utan kompatibelt scenario redovisas som bortfall. Vinnande val väljs deterministiskt efter förväntat simulerat positionsvärde. Resten av matchen spelas med samma frysta policyer. Rapporten visar parvis skillnad i matchpoäng, svarstid för sökningen och kalibrering mot sluttestets faktiska resultat. Positioner inom en match är korrelerade. Checkpointen används bara för experimentet.

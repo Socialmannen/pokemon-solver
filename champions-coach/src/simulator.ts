@@ -8,7 +8,7 @@ export type ObservedHp = Record<Player, Array<{ min: number; max: number }>>;
 export type SearchInput = {
   player: Player; ownChoices?: Choice[]; scenarios: SnapshotScenario[];
   timeMs: number; nodeBudget: number; minSamples: number; seed: number;
-  maxDepth?: number; tactical?: boolean; expectedFormat?: string; hypotheses?: SetHypothesis[];
+  maxDepth?: number; sampleLimit?: number; tactical?: boolean; expectedFormat?: string; hypotheses?: SetHypothesis[];
   allowReserves?: boolean;
   observedHp?: ObservedHp;
 };
@@ -93,11 +93,16 @@ function countActions(log: string[], player: Player) {
   return acted.size / 2;
 }
 
-export function searchOneTurn(input: SearchInput, setWeights: Map<string, number>, evaluate: (position: Position, perspective: Player) => { total: number }) {
+export function searchOneTurn(input: SearchInput, setWeights: Map<string, number>,
+  evaluate: (position: Position, perspective: Player, battle: Battle) => { total: number }) {
   const started = performance.now();
   const maxDepth = input.maxDepth ?? 1;
   for (const number of [maxDepth, input.nodeBudget, input.minSamples]) {
     if (!Number.isSafeInteger(number) || number < 1) throw new Error('Depth, node budget and minimum samples must be positive integers');
+  }
+  const sampleLimit = input.sampleLimit ?? Infinity;
+  if (input.sampleLimit !== undefined && (!Number.isSafeInteger(sampleLimit) || sampleLimit < input.minSamples)) {
+    throw new Error('Sample limit must cover the minimum number of samples');
   }
   if (!Number.isFinite(input.timeMs) || input.timeMs <= 0 || !Number.isSafeInteger(input.seed)) {
     throw new Error('Time must be positive and the seed must be an integer');
@@ -240,14 +245,14 @@ export function searchOneTurn(input: SearchInput, setWeights: Map<string, number
     }
 
     const position = positionFromBattle(battle, input.allowReserves);
-    if (!input.tactical) return evaluate(position, input.player).total;
+    if (!input.tactical) return evaluate(position, input.player, battle).total;
 
     if (!canPlay()) return undefined;
     const p1 = continuation('p1');
     const p2 = continuation('p2');
     const logStart = battle.log.length;
     if (!advance(p1, p2)) return undefined;
-    const score = evaluate(position, input.player);
+    const score = evaluate(position, input.player, battle);
     const foe = otherSide(input.player);
     const surviving = (team: Position['p1']) => team.filter(pokemon => pokemon.alive).length;
     const after = positionFromBattle(battle, input.allowReserves);
@@ -264,7 +269,7 @@ export function searchOneTurn(input: SearchInput, setWeights: Map<string, number
   let committed = 0;
   for (let depth = 1; depth <= maxDepth && canPlay(); depth++) {
     const totals = branches.map(() => 0);
-    for (let sample = 0; sample < input.minSamples || depth === maxDepth; sample++) {
+    for (let sample = 0; sample < sampleLimit && (sample < input.minSamples || depth === maxDepth); sample++) {
       const scores: number[] = [];
       for (const branch of branches) {
         try {

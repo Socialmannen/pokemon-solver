@@ -41,11 +41,13 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
     }
     return route.abort('blockedbyclient');
   });
-  const worker = browser.serviceWorkers()[0] ?? await browser.waitForEvent("serviceworker");
   const popup = browser.pages()[0];
   await popup.goto('chrome://extensions/');
   const item = popup.locator('extensions-item').filter({ hasText: 'Champions Coach Local' });
   await item.waitFor();
+  const extensionOrigin = 'chrome-extension://' + await item.getAttribute('id');
+  const isCoach = worker => worker.url() === extensionOrigin + '/background.js';
+  const worker = browser.serviceWorkers().find(isCoach) ?? await browser.waitForEvent('serviceworker', isCoach);
   const rules = await worker.evaluate(async () => {
     const deadline = Date.now() + 5_000;
     while (true) {
@@ -56,7 +58,7 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
   });
   assert.deepEqual(rules.flatMap(rule => rule.conditions.map(condition => condition.pageUrl.hostEquals)).sort(),
     ['127.0.0.1', 'localhost', 'play.pokemonshowdown.com', 'replay.pokemonshowdown.com']);
-  await popup.goto('chrome-extension://' + await item.getAttribute('id') + '/popup.html');
+  await popup.goto(extensionOrigin + '/popup.html');
   await popup.evaluate(() => {
     const fetcher = globalThis.fetch;
     globalThis.fixtureReports = [];
