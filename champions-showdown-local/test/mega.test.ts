@@ -63,6 +63,9 @@ test('an offered Mega is considered in both simulated and preliminary advice, an
   const model = syntheticModel();
   model.own[0] = { ...species('Staraptor'), ability: 'Intimidate' };
   model.own[1] = species('Froslass');
+  // Use only explicitly targeted attacks so this fixture exercises a Mega
+  // command with a target even if the simulator prefers Froslass.
+  model.own[1]!.moves[0] = 'Ice Beam';
   // The Intimidate drop followed by an offensive Mega is useful against these synthetic leads.
   model.hypotheses[0]!.opponent[0] = structuredClone(fixturesModel.hypotheses[0]!.opponent[0]!);
   const play = (stones: boolean) => {

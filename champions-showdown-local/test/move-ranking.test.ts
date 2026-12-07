@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
 import { enumerateChoices } from '../../champions-coach/src/choices';
+import { evaluatePosition } from '../../champions-coach/src/evaluation';
 import { rankCandidates, type Outcome } from '../../champions-coach/src/matrix';
+import { searchOneTurn } from '../../champions-coach/src/simulator';
 import { Battle } from '../../champions-coach/node_modules/pokemon-showdown/dist/sim/battle.js';
 import { applyStep, publicLog, start, type Set } from '../coach';
 import catalog from '../catalogs/reg-md-doubles.json';
@@ -115,4 +117,17 @@ test('a same-target probe brings High Horsepower into the shortlist against heal
   const shortlist = probeMoveAlternatives('p1', { setId: 'heatran', battle: battle.toJSON(), opponentChoices: [reply] },
     all, baseline, 3, 2_000);
   expect(shortlist.map(choice => choice.protocol)).toContain(coverageMove);
+
+  const rankAt = (hp: number) => {
+    battle.p2.active[0]!.hp = hp;
+    const result = searchOneTurn({ player: 'p1', ownChoices: all.filter(choice =>
+      [baselineMove, coverageMove].includes(choice.protocol)), scenarios: [
+      { setId: 'heatran', battle: battle.toJSON(), opponentChoices: [reply] },
+    ], allowReserves: true, minSamples: 32, nodeBudget: 192, timeMs: 5_000, seed: 116 },
+    new Map([['heatran', 1]]), evaluatePosition);
+    expect(result.minimumSamplesComplete).toBe(true);
+    return rankCandidates(result.rows).expected[0]?.protocol;
+  };
+  expect(rankAt(65)).toBe(coverageMove);
+  expect(rankAt(5)).toBe(baselineMove);
 });
