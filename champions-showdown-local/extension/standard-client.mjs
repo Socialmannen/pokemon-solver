@@ -1,9 +1,9 @@
 // This function runs only in the explicitly selected tab. Keep it self-contained
 // so Chromium can execute it in the page's main world without adding a listener.
-export function readStandardClient(allowedCommands, official) {
+export function readStandardClient(allowedCommands, official, statusOnly = false) {
   if (official ? location.origin !== official.origin :
     location.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(location.hostname)) return null;
-  const unavailable = reason => official ? { unavailable: reason } : null;
+  const unavailable = reason => official || statusOnly ? { unavailable: reason } : null;
   const isBattle = room => /^battle-[a-z0-9-]+$/.test(room?.id ?? '');
   const modern = globalThis.PS?.room;
   const app = globalThis.app;
@@ -34,6 +34,13 @@ export function readStandardClient(allowedCommands, official) {
   const queue = battle?.stepQueue;
   if (!Array.isArray(queue) || !Number.isSafeInteger(battle.currentStep) || queue.length > 15_000) return unavailable('log');
   if (battle.currentStep < queue.length) return unavailable('catchup');
+  if (statusOnly) {
+    const phase = request.teamPreview === true ? 'teampreview' :
+      request.forceSwitch?.includes(true) ? 'switch' : request.active?.length === 2 ? 'move' : null;
+    if (!phase) return unavailable('request');
+    const turn = Number(queue.findLast(line => typeof line === 'string' && line.startsWith('|turn|'))?.slice(6) ?? 0);
+    return { room: room.id, side, turn, requestId: request.rqid, phase };
+  }
 
   const pick = (value, names) => Object.fromEntries(names.filter(name => ['string', 'number', 'boolean'].includes(typeof value?.[name]))
     .map(name => [name, value[name]]));

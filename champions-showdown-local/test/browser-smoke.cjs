@@ -1,14 +1,15 @@
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
-const { mkdtemp, readFile, rm } = require('node:fs/promises');
+const { cp, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises');
 const { join, resolve } = require('node:path');
 const { tmpdir } = require('node:os');
 const { chromium } = require(process.env.CHAMPIONS_PLAYWRIGHT_MODULE || 'playwright');
 
 const root = resolve(__dirname, '..');
 const extension = join(root, 'extension');
-const origin = 'http://127.0.0.1:48731';
+const coachPort = 48738;
+const origin = 'http://127.0.0.1:' + coachPort;
 const phases = ['preview', 'move', 'switch'];
 
 async function ready(server) {
@@ -25,14 +26,22 @@ async function ready(server) {
   ]);
 }
 
-async function checkToolbar(browser, popup, extensionId, expected) {
+async function checkSidePanel(browser, popup, tab, extensionId, expected) {
   const inspector = await browser.newCDPSession(popup);
   const targetUrl = 'chrome-extension://' + extensionId + '/popup.html';
   const find = async () => (await inspector.send('Target.getTargets')).targetInfos.filter(target => target.url === targetUrl);
   const existing = new Set((await find()).map(target => target.targetId));
-  await popup.evaluate(() => chrome.action.openPopup());
-  const target = (await find()).find(candidate => !existing.has(candidate.targetId));
-  assert.ok(target, 'Chromium did not create a separate toolbar popup target');
+  const opened = await inspector.send('Runtime.evaluate', {
+    expression: 'chrome.windows.getCurrent().then(window => chrome.sidePanel.open({ windowId: window.id }))',
+    userGesture: true, awaitPromise: true,
+  });
+  assert.ok(!opened.exceptionDetails, opened.exceptionDetails?.exception?.description);
+  let target;
+  for (let attempt = 0; attempt < 30 && !target; attempt++) {
+    target = (await find()).find(candidate => !existing.has(candidate.targetId));
+    if (!target) await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.ok(target, 'Chromium did not expose a separate side panel target');
   try {
     const { sessionId } = await inspector.send('Target.attachToTarget', { targetId: target.targetId, flatten: false });
     let serial = 0;
@@ -50,7 +59,7 @@ async function checkToolbar(browser, popup, extensionId, expected) {
             else resolve(payload.result.result.value);
           };
           inspector.on('Target.receivedMessageFromTarget', onMessage);
-          timer = setTimeout(() => reject(new Error('Toolbar target did not answer')), 5000);
+          timer = setTimeout(() => reject(new Error('Side panel target did not answer')), 5000);
         });
         await inspector.send('Target.sendMessageToTarget', { sessionId,
           message: JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, returnByValue: true, userGesture: true } }) });
@@ -72,6 +81,15 @@ async function checkToolbar(browser, popup, extensionId, expected) {
       await new Promise(resolve => setTimeout(resolve, 200));
     }
     assert.equal(text, expected);
+    await tab.evaluate(() => {
+      const button = document.createElement('button');
+      button.id = 'test-page-interaction';
+      button.textContent = 'Fortsätt';
+      document.body.append(button);
+    });
+    await tab.locator('#test-page-interaction').click();
+    assert.ok((await find()).some(candidate => candidate.targetId === target.targetId), 'Side panel closed when the page was clicked');
+    assert.equal(await evaluate("document.querySelector('#result').textContent"), expected);
   } finally {
     await inspector.send('Target.closeTarget', { targetId: target.targetId });
     await inspector.detach();
@@ -83,8 +101,14 @@ async function main() {
   const profile = await mkdtemp(join(parent, 'champions-browser-'));
   let browser;
   try {
-    browser = await chromium.launchPersistentContext(profile, { channel: 'chromium', chromiumSandbox: true,
-      headless: true, timeout: 20_000, args: ['--disable-extensions-except=' + extension, '--load-extension=' + extension] });
+    const testExtension = join(profile, 'extension');
+    await cp(extension, testExtension, { recursive: true });
+    for (const name of ['manifest.json', 'protocol.mjs', 'capture.js']) {
+      const path = join(testExtension, name);
+      await writeFile(path, (await readFile(path, 'utf8')).replace('48731', String(coachPort)));
+    }
+    browser = await chromium.launchPersistentContext(join(profile, 'profile'), { channel: 'chromium', chromiumSandbox: true,
+      headless: true, timeout: 20_000, args: ['--disable-extensions-except=' + testExtension, '--load-extension=' + testExtension] });
     const popup = browser.pages()[0];
     await popup.goto('chrome://extensions/');
     const item = popup.locator('extensions-item').filter({ hasText: 'Champions Coach Local' });
@@ -96,11 +120,12 @@ async function main() {
       const capture = join(root, 'fixtures', phase + '-capture.json');
       const model = join(root, 'fixtures', phase + '-model.json');
       const { source } = JSON.parse(await readFile(capture, 'utf8'));
-      const server = spawn('bun', ['run', 'server.ts', '--model', model, '--capture', capture, '--local-room'],
+      const server = spawn('bun', ['run', 'server.ts', '--model', model, '--capture', capture, '--local-room', '--port', String(coachPort)],
         { cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'] });
       const exit = once(server, 'exit');
       try {
         await ready(server);
+        await popup.bringToFront();
         await popup.locator('#capture-file').setInputFiles(capture);
         await popup.locator('#from-file button').click();
         await popup.waitForFunction(() => document.querySelector('#result').textContent.startsWith('Rekommendation'), null, { timeout: 25_000 });
@@ -112,7 +137,7 @@ async function main() {
         await popup.locator('#context-action').evaluate(button => button.click());
         await popup.waitForFunction(() => document.querySelector('#result').textContent.startsWith('Rekommendation'), null, { timeout: 25_000 });
         assert.equal(await popup.locator('#result').textContent(), saved);
-        await checkToolbar(browser, popup, extensionId, saved);
+        if (process.argv.includes('--native-panel')) await checkSidePanel(browser, popup, tab, extensionId, saved);
         await tab.bringToFront();
         await popup.locator('#context-action').evaluate(button => button.click());
         await popup.waitForFunction(() => document.querySelector('#result').textContent.startsWith('Rekommendation'), null, { timeout: 25_000 });
@@ -134,7 +159,8 @@ async function main() {
           await tab.close();
         }
         await popup.waitForFunction(() => document.querySelector('#result').textContent.includes('inaktuell'), null, { timeout: 5000 });
-        console.log(JSON.stringify({ phase, savedPopup: true, localRoom: true, toolbarPopup: true, staleAdviceHidden: true }));
+        console.log(JSON.stringify({ phase, savedRecord: true, localRoom: true,
+          nativeSidePanel: process.argv.includes('--native-panel'), staleAdviceHidden: true }));
       } finally {
         server.kill();
         await exit;

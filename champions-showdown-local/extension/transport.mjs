@@ -59,6 +59,24 @@ async function postObservation(path, input, fetcher, trainingConfirmed, savedTea
   return result;
 }
 
+const officialClient = { origin: officialPlayOrigin, formatId: officialFormatId, tiers: officialTiers };
+
+export async function activeDecisionStatus(tabs, scripting, hosted) {
+  const [tab] = await tabs.query({ active: true, currentWindow: true });
+  if (!tab?.url || !(hosted ? new URL(tab.url).origin === officialPlayOrigin :
+      /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\//.test(tab.url))) return null;
+  const [frame] = await scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN',
+    func: readStandardClient, args: [[], hosted ? officialClient : null, true] });
+  const [current] = await tabs.query({ active: true, currentWindow: true });
+  if (current?.id !== tab.id || current.url !== tab.url || !frame?.documentId || !frame.result) return null;
+  return { ...frame.result, tabId: tab.id, documentId: frame.documentId };
+}
+
+export function decisionKey(status) {
+  if (!status || status.unavailable) return null;
+  return JSON.stringify([status.tabId, status.documentId, status.room, status.side, status.turn, status.requestId, status.phase]);
+}
+
 export async function activeStandardClient(tabs, scripting, hosted = false) {
   const [tab] = await tabs.query({ active: true, currentWindow: true });
   const eligible = url => {
@@ -79,7 +97,7 @@ export async function activeStandardClient(tabs, scripting, hosted = false) {
     if (current?.id !== tab.id || !eligible(current.url) || current.url !== tab.url) {
       throw new Error('Showdown-fliken ändrades under analysen');
     }
-    const official = hosted ? { origin: officialPlayOrigin, formatId: officialFormatId, tiers: officialTiers } : null;
+    const official = hosted ? officialClient : null;
     const [frame] = await scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN',
       func: readStandardClient, args: [publicCommands, official] });
     const view = frame?.result;
@@ -106,7 +124,10 @@ export async function activeStandardClient(tabs, scripting, hosted = false) {
     return { documentId: frame.documentId, input };
   }
   const opened = await read();
-  return { input: opened.input, verify: async () => {
+  const { input } = opened;
+  const key = decisionKey({ tabId: tab.id, documentId: opened.documentId, room: input.source.room, side: input.side,
+    turn: input.cutoff.turn, requestId: input.cutoff.requestId, phase: input.own.request.mode });
+  return { input, key, verify: async () => {
     const current = await read();
     if (current.documentId !== opened.documentId || JSON.stringify(current.input) !== JSON.stringify(opened.input)) {
       throw new Error('Showdown-beslutet ändrades under analysen');

@@ -79,8 +79,10 @@ test('tab binding rejects a changed tab and never requests data from public URLs
     sendMessage: () => { throw new Error('Public tab must never receive an extension message'); } };
   await expect(activeCapture(blocked)).rejects.toThrow('lokal inspelningsflik');
   expect(manifest.host_permissions).toEqual(['http://127.0.0.1/*']);
-  expect(manifest.permissions).toEqual(['activeTab', 'scripting', 'storage']);
-  expect('background' in manifest).toBe(false);
+  expect(manifest.permissions).toEqual(['activeTab', 'scripting', 'storage', 'sidePanel']);
+  expect(manifest.side_panel.default_path).toBe('popup.html');
+  expect(manifest.action).not.toHaveProperty('default_popup');
+  expect(manifest.background).toEqual({ service_worker: 'background.js' });
 });
 
 test('autoplay requires opt-in and completes a separate local league with prespecified references', () => {

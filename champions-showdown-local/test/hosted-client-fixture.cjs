@@ -43,6 +43,9 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
   const item = popup.locator('extensions-item').filter({ hasText: 'Champions Coach Local' });
   await item.waitFor();
   await popup.goto('chrome-extension://' + await item.getAttribute('id') + '/popup.html');
+  const openDocument = await popup.evaluate(() => globalThis.performance.timeOrigin);
+  let trainingRequests = 0;
+  popup.on('request', request => { if (request.url() === coachOrigin + '/training') trainingRequests++; });
   const page = await browser.newPage();
   const contextAction = async label => {
     await popup.waitForFunction(label => document.querySelector('#context-action').textContent === label, label);
@@ -56,6 +59,7 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
   }
   await page.goto(official);
   await page.bringToFront();
+  await popup.waitForFunction(() => document.querySelector('#decision-status').textContent === 'Dragval · tur 1');
   const inspected = popup.waitForRequest(request => request.url() === coachOrigin + '/inspect');
   await contextAction('Läs matchläge');
   const input = (await inspected).postDataJSON();
@@ -64,27 +68,63 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
   await popup.waitForFunction(() => document.querySelector('#result').textContent.includes('Dragval'));
   if (team) assert.match(await popup.locator('#result').textContent(), /Motståndarens öppna lagblad/);
   assert.ok(!(await popup.locator('#result').textContent()).includes('Rekommendation'));
-  await page.evaluate(() => { globalThis.PS.room.request.rqid++; });
+  await page.evaluate(() => {
+    const button = document.createElement('button');
+    button.id = 'next-decision';
+    button.textContent = 'Nästa val';
+    button.onclick = () => {
+      const { battle, request } = globalThis.PS.room;
+      request.rqid++;
+      battle.stepQueue.push('|turn|2');
+      battle.currentStep = battle.stepQueue.length;
+    };
+    document.body.append(button);
+  });
+  await page.locator('#next-decision').click();
   await popup.waitForFunction(() => document.querySelector('#result').textContent.includes('inaktuell'));
+  await popup.waitForFunction(() => document.querySelector('#decision-status').textContent === 'Dragval · tur 2');
+  assert.equal(await popup.evaluate(() => globalThis.performance.timeOrigin), openDocument);
+  assert.equal(trainingRequests, 0);
   const unconfirmed = await fetch(coachOrigin + '/training', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
   });
   assert.equal(unconfirmed.status, preview ? 403 : 409);
   if (preview) {
     const advice = async () => {
+      await popup.waitForFunction(() => /^(Lagval|Dragval|Tvingat byte) · tur \d+$/.test(
+        document.querySelector('#decision-status').textContent));
       const response = popup.waitForResponse(response => response.url() === coachOrigin + '/training');
       await popup.locator('#official-training').evaluate(form => {
         form.querySelector('input').checked = true;
+        form.querySelector('input').dispatchEvent(new Event('change'));
         form.requestSubmit();
       });
       return (await response).json();
     };
     await page.goto(opening);
     await page.bringToFront();
+    await popup.waitForFunction(() => document.querySelector('#decision-status').textContent === 'Lagval · tur 0');
     const first = await advice();
     assert.equal(first.status, 'complete', first.reason ?? first.error);
     assert.equal(first.phase, 'teampreview');
     assert.match(first.recommendation.protocol, /^team [1-6]{4}$/);
+    await popup.waitForFunction(() => document.querySelector('#result').textContent.includes('Rekommendation'));
+    // A confirmation in this room may not authorize analysis in another tab.
+    await popup.locator('#training-consent').evaluate(input => {
+      input.checked = true;
+      input.dispatchEvent(new Event('change'));
+    });
+    const anotherTab = await browser.newPage();
+    await anotherTab.goto(official);
+    await anotherTab.bringToFront();
+    await popup.waitForFunction(() => !document.querySelector('#training-consent').checked &&
+      document.querySelector('#result').textContent.includes('inaktuell'));
+    assert.equal(trainingRequests, 1);
+    await anotherTab.close();
+    await page.bringToFront();
+    await popup.waitForFunction(() => document.querySelector('#decision-status').textContent === 'Lagval · tur 0');
+    // Restore an explicit request before testing invalidation by a log change.
+    await advice();
     await popup.waitForFunction(() => document.querySelector('#result').textContent.includes('Rekommendation'));
     await page.evaluate(() => {
       const log = globalThis.PS.room.battle.stepQueue;
@@ -97,6 +137,7 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
     assert.match(refused.fallbackReason, /katalogen.*Vaporeon/);
     assert.match(refused.recommendation.protocol, /^team [1-6]{4}$/);
     await page.goto(official);
+    await popup.waitForFunction(() => document.querySelector('#decision-status').textContent === 'Dragval · tur 1');
     const output = await advice();
     assert.equal(output.status, 'complete', output.reason ?? output.error);
     assert.equal(output.phase, 'move');
@@ -149,7 +190,8 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
   assert.doesNotMatch(text, /MY_ACCOUNT|MY_CHAT|Rekommendation/);
   await page.goto(official);
   await popup.waitForFunction(() => document.querySelector('#result').textContent.includes('inaktuell'));
-  console.log(JSON.stringify({ hostedFixture: true, inspectionReachedMotor: true, unconfirmedAdviceBlocked: true,
+  console.log(JSON.stringify({ hostedFixture: true, persistentDecisionStatus: true, automaticTrainingDisabled: true,
+    inspectionReachedMotor: true, unconfirmedAdviceBlocked: true,
     staleDecisionCleared: true, replayLoaded: true, staleReplayCleared: true }));
 }
 

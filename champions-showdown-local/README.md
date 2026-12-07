@@ -4,11 +4,13 @@ Tillägget visar rekommendationer från lokala Showdown-beslut och kan läsa off
 
 ## Officiella Showdown
 
-1. Ladda om det uppackade tillägget på `chrome://extensions`. Kör `bun run server.ts --inspect-only` från `champions-showdown-local` för lägeskontroll utan lagmodell.
+1. Ladda om det uppackade tillägget på `chrome://extensions`. Klicka på tilläggsikonen på matchfliken för att öppna Chromes sidopanel. Panelen kan ligga kvar när du klickar i matchen. Klicka på ikonen igen om du öppnar en ny Showdown-flik och panelen ber om åtkomst till den. Kör `bun run server.ts --inspect-only` från `champions-showdown-local` för lägeskontroll utan lagmodell.
 2. Öppna ditt aktuella Champions Reg M-D-dubbelrum på `https://play.pokemonshowdown.com`. Popupen känner igen fliken och visar **Läs matchläge**. Den lokala motorn kontrollerar den egna begäran och den offentliga loggen. Om motståndarens öppna lagblad finns i den offentliga loggen före tur ett visar popupen de delade setuppgifterna.
 3. För efteranalys, öppna en offentlig Reg M-D-dubbelreplay på `https://replay.pokemonshowdown.com`. Popupen visar **Granska replay**. Det läget fungerar även när motorn är avstängd. Popupen visar öppningspar, drag, mål, byten, utslagningar och synliga fälteffekter om loggen räcker. Replayläget hämtar bara sidans offentliga `.log` utan cookies. Ingen replay skickas till motorn eller sparas.
 
 Skrivskyddad lägeskontroll är standard för officiella liveflikar. BSS Reg M-D är singlar och ingår inte. En offentlig replay saknar den egna beslutspunkt som krävs för lagliga dragförslag. [Replay-API](https://github.com/smogon/pokemon-showdown-client/blob/master/WEB-API.md#replays)
+
+Sidopanelen uppdaterar beslutsfasen från den aktiva fliken utan att anropa motorn. Råd och träningsbekräftelse gäller den aktuella beslutspunkten. Vid ny tur, begäran eller match behöver du begära råd igen. Sidopanelen kräver Chrome 116 eller senare.
 
 `node test/standard-client-browser.cjs --hosted-fixture` provar den officiella adressen med en fiktiv match och replay i en isolerad Chromium-profil. Testkopian av tillägget får tillfällig testbehörighet för att efterlikna popupens `activeTab`-åtkomst. Det levererade tillägget har ingen permanent åtkomst till de officiella sidorna.
 

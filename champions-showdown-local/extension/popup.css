@@ -1,7 +1,7 @@
 :root { color-scheme: light dark; font: 14px system-ui, sans-serif; }
-body { margin: 0; padding: 18px; min-width: 350px; }
+body { margin: 0; padding: 18px; }
 h1 { font-size: 20px; margin: 0 0 12px; }
 form { display: grid; gap: 7px; margin-top: 14px; }
 [hidden] { display: none; }
 button { width: fit-content; padding: 5px 10px; }
-pre { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 0; max-height: 360px; overflow: auto; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 0; }
