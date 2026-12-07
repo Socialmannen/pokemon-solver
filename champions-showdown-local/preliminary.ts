@@ -115,33 +115,46 @@ export function preliminaryMoves(own: Set[], state: Observation, reason: string)
   if (!targets.length) return null;
 
   const decisions = request.active.map((slot, slotIndex) => {
-    if (!slot) return health(active[slotIndex]!.condition) === 0 ? { protocol: 'pass', label: 'Pass' } : undefined;
-    if (!Array.isArray(slot.moves)) return undefined;
-    const attacker = speciesOf(active[slotIndex]!.details);
-    const choices = slot.moves.flatMap((move, index) => {
+    const mon = active[slotIndex]!;
+    if (!slot) return health(mon.condition) === 0 ? [{ protocol: 'pass', label: 'Pass', score: 0, mega: false }] : [];
+    if (!Array.isArray(slot.moves)) return [];
+    const base = speciesOf(mon.details);
+    const stone = dex.items.get(mon.item);
+    const megaName = stone.megaStone?.[base.name];
+    const megaForm = typeof megaName === 'string' ? dex.species.get(megaName) : null;
+    const forms = [{ attacker: base, mega: false }];
+    if (slot.canMegaEvo === true && megaForm?.exists && megaForm.isMega) forms.push({ attacker: megaForm, mega: true });
+    return forms.flatMap(({ attacker, mega }) => slot.moves.flatMap((move, index) => {
       const data = dex.moves.get(move.id);
       if (move.disabled !== false || !Number.isInteger(move.pp) || move.pp <= 0 || !data.exists) return [];
       const command = 'move ' + (index + 1);
-      if (data.id === 'protect' && move.target === 'self') return [{ protocol: command, label: data.name, score: 0.1 }];
+      const choice = (target: string, label: string, score: number) => ({
+        protocol: command + target + (mega ? ' mega' : ''),
+        label: label + (mega ? ' (Mega)' : ''), score, mega,
+      });
+      if (data.id === 'protect' && move.target === 'self') return [choice('', data.name, 0.1)];
       if (data.category === 'Status' || !data.basePower || id(move.id) === 'fakeout') return [];
       const score = (target: typeof targets[number]) => {
-        const typeFactor = target.uncertainType ? 0.5 : dex.getImmunity(data.type, target.species)
+        const typeFactor = target.uncertainType ? 1 : dex.getImmunity(data.type, target.species)
           ? 2 ** dex.getEffectiveness(data.type, target.species) : 0;
+        const stat = data.category === 'Physical' ? 'atk' : 'spa';
+        const estimatedOffense = mega ? (attacker.baseStats[stat] + 50) / (base.baseStats[stat] + 50) : 1;
         return data.basePower * typeFactor * (attacker.types.includes(data.type) ? 1.5 : 1) *
-          (data.accuracy === true ? 1 : data.accuracy / 100);
+          (data.accuracy === true ? 1 : data.accuracy / 100) * estimatedOffense;
       };
       if (move.target === 'allAdjacentFoes') {
-        return [{ protocol: command, label: data.name,
-          score: targets.reduce((sum, target) => sum + score(target), 0) * (targets.length > 1 ? 0.75 : 1) }];
+        return [choice('', data.name, targets.reduce((sum, target) => sum + score(target), 0) * (targets.length > 1 ? 0.75 : 1))];
       }
       if (!['normal', 'adjacentFoe'].includes(move.target)) return [];
-      return targets.map(target => ({ protocol: command + ' ' + target.index,
-        label: data.name + ' → ' + target.species.name + ' (motståndarplats ' + target.index + ')', score: score(target) }));
-    });
-    return choices.filter(choice => choice.score > 0).sort((a, b) => b.score - a.score)[0];
+      return targets.map(target => choice(' ' + target.index,
+        data.name + ' → ' + target.species.name + ' (motståndarplats ' + target.index + ')', score(target)));
+    })).filter(choice => choice.score > 0);
   });
-  if (decisions.some(choice => !choice)) return null;
+  const [left, right] = decisions;
+  const best = left?.flatMap(a => (right ?? []).flatMap(b => a.mega && b.mega ? [] : [[a, b]]))
+    .sort((a, b) => b[0]!.score + b[1]!.score - (a[0]!.score + a[1]!.score))[0];
+  if (!best) return null;
   return { status: 'preliminary', phase: 'move', cutoff: state.cutoff, fallbackReason: reason,
-    recommendation: { protocol: decisions.map(choice => choice!.protocol).join(', '),
-      label: decisions.map(choice => choice!.label).join(' + ') } };
+    recommendation: { protocol: best.map(choice => choice.protocol).join(', '),
+      label: best.map(choice => choice.label).join(' + ') } };
 }

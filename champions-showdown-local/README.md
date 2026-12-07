@@ -24,6 +24,12 @@ Använd läget för orankad VGC Reg M-D-träning med en införstådd motståndar
 
 Det senaste lyckade rådet i matchen visas som inaktuellt medan ett val påbörjas, nästa beslut läses in eller motorn räknar. En begäran skickas högst en gång i samma matchsession. Efter timeout väntar panelen på nästa beslut. Vid flikbyte ligger rådgivningen vilande och återupptas först i samma verifierade match. Alla drag väljs av spelaren i Showdown.
 
+Vid lagval använder panelen den egna begäran om att välja fyra av sex. Om Showdown visar frågan om öppet lagblad innan den egna begäran finns visar panelen en väntestatus. Med en giltig begäran kan lagvalet analyseras även om klienten ännu har HTML-rader för frågan i kön. HTML-raderna skickas aldrig till motorn. Om det egna laget saknas visar motorn hur du lägger till det via Teambuilder eller en lokal lagfil.
+
+Vid dragval prövar motorn både ordinarie dragpar och Mega-varianter för de egna positioner där den aktuella begäran erbjuder Mega. Varje dragpar får innehålla högst en Mega. En observerad Mega kräver en formändring följd av en Mega-bekräftelse för samma Pokémon. Showdown återskapar då form, typ, förmåga och effekter som Contrary. Ett preliminärt råd kan överväga en verifierad Mega med en enkel offensiv jämförelse. En offentlig replay visar vilka Mega-utvecklingar som faktiskt skedde. Den visar inte vilka egna alternativ som fanns i den privata begäran.
+
+Lokalt Mega-prov med två syntetiska spelare, officiell klient och full loopbackserver `node test/full-server-browser.cjs --mega`. Använd samma `CHAMPIONS_OFFICIAL_CLIENT` och Playwright-inställningar som för de övriga fullserverproven.
+
 Motståndarhypoteserna använder kompletta set för den synliga laguppställningen. Den medföljande katalogen har begränsad arttäckning och dess set är modellantaganden. Lägg till `--opponents sökväg.json` för att använda en lokal Reg M-D-katalog från `champions-coach`s `import:sets`. Katalogens set kombineras till lagliga lag och modellen kontrollerar dem mot observerat spel. Katalogvikter för enskilda set ger inga observerade lagfrekvenser. En explicit rumsbunden `--model` fungerar för förberedda prov.
 
 Öppna lagblad anger motståndarens synliga art, föremål, förmåga, drag och eventuell nature. Coachen jämför de delade uppgifterna med katalogen. Om ett motsvarande set saknas används lagbladet tillsammans med antagna statspoäng från en katalogpost för arten eller en nollfördelning. Den offentliga loggen och den egna begäran verifieras som vanligt.

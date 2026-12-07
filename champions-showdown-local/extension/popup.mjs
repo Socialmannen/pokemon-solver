@@ -196,6 +196,8 @@ async function updateDecisionStatus() {
       disconnected: 'Showdown är frånkopplat.',
       format: 'Välj ett matchrum för Champions Reg M-D-dubblar.',
       targets: 'Väntar tills dragens mål kan verifieras.',
+      ots: 'Väntar på din lagvalsbegäran från Showdown medan frågan om öppet lagblad visas.',
+      'team-size': 'Väntar på en egen komplett begäran om att välja fyra av sex Pokémon.',
     };
     statusLine.hidden = false;
     statusLine.textContent = key ? phases[status.phase] + ' · tur ' + status.turn : explanation[status?.unavailable] ??

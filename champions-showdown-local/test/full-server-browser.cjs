@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
-const { mkdtemp, readFile, rm, writeFile } = require('node:fs/promises');
+const { cp, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises');
 const { join, resolve } = require('node:path');
 const { tmpdir } = require('node:os');
 const { setTimeout: delay } = require('node:timers/promises');
@@ -14,12 +14,15 @@ const checkout = resolve(process.env.CHAMPIONS_OFFICIAL_CLIENT || '');
 const upstream = join(checkout, 'play.pokemonshowdown.com');
 const extension = join(root, 'extension');
 const clientUrl = 'http://127.0.0.1:48733/testclient-new.html?~~127.0.0.1:48732';
-const coachUrl = 'http://127.0.0.1:48731/recommend';
+const mega = process.argv.includes('--mega');
+const coachPort = mega ? 48740 : 48731;
+const coachUrl = 'http://127.0.0.1:' + coachPort + '/recommend';
 const format = 'gen9championsvgc2026regmd';
 const actors = ['FixtureAster', 'FixtureClover'];
 
 async function start(command, file, args, readyText) {
-  const child = spawn(command, [file, ...args], { cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'] });
+  const child = spawn(command, [file, ...args], { cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'],
+    env: { ...process.env, CHAMPIONS_COACH_CONFIG: join(tmpdir(), 'champions-full-config-' + process.pid + '.json') } });
   const exited = once(child, 'exit');
   let timer;
   try {
@@ -87,9 +90,18 @@ async function main() {
   try {
     stop.push(await start(process.execPath, 'test/full-server.cjs', [showdown], 'Full Showdown test listening'));
     stop.push(await start('bun', 'test/official-client-fixture.ts', [checkout, '--assets-only'], 'Official client fixture listening'));
+    let browserExtension = extension;
+    if (mega) {
+      browserExtension = join(dir, 'extension');
+      await cp(extension, browserExtension, { recursive: true });
+      for (const name of ['manifest.json', 'protocol.mjs', 'capture.js']) {
+        const path = join(browserExtension, name);
+        await writeFile(path, (await readFile(path, 'utf8')).replace('48731', String(coachPort)));
+      }
+    }
     browser = await chromium.launchPersistentContext(join(dir, 'profile'), {
       channel: 'chromium', chromiumSandbox: true, headless: true, timeout: 20000,
-      args: ['--disable-extensions-except=' + extension, '--load-extension=' + extension],
+      args: ['--disable-extensions-except=' + browserExtension, '--load-extension=' + browserExtension],
     });
     await browser.route(/^https?:/, async route => {
       const url = new URL(route.request().url());
@@ -128,6 +140,14 @@ async function main() {
         gholdengo.evs.spe += 1;
         gholdengo.moves[0] = 'Night Shade';
       }
+      if (mega) {
+        const { opponentSets } = JSON.parse(await readFile(join(root, 'catalogs', 'reg-md-doubles.json'), 'utf8'));
+        const set = name => opponentSets.find(row => row.species === name);
+        model.own[0] = set('Froslass');
+        model.own[2].moves[3] = 'Swords Dance';
+        model.hypotheses = model.hypotheses.slice(0, 1);
+        model.hypotheses[0].opponent[0] = set('Staraptor');
+      }
       return model;
     }
     const preview = await fixture('preview');
@@ -158,7 +178,7 @@ async function main() {
       }
       const filename = join(dir, phase + '-model.json');
       await writeFile(filename, JSON.stringify(model));
-      const close = await start('bun', 'server.ts', ['--model', filename], 'Local coach listening');
+      const close = await start('bun', 'server.ts', ['--model', filename, '--port', String(coachPort)], 'Local coach listening');
       try {
         const read = async () => {
           const report = await analyze(popup, p1);
@@ -177,6 +197,35 @@ async function main() {
 
     const previewAdvice = await coach('preview');
     assert.equal(previewAdvice.status, 'complete');
+    if (mega) {
+      await send(p1, '/choose team 1324|' + first.rqid, first.room);
+      await send(p2, '/choose team 1234', first.room);
+      const one = await decision(p1, 'move');
+      await coach('move', async ({ result, observation }) => {
+        assert.equal(result.status, 'complete', result.reason);
+        assert.equal(observation.own.request.active[0].canMegaEvo, true);
+      });
+      await send(p1, '/choose move 4 mega, move 4|' + one.rqid, one.room);
+      await send(p2, '/choose move 1 2 mega, move 4', one.room);
+      await p1.waitForFunction(rqid => PS.room.request?.rqid > rqid, one.rqid);
+      const two = await decision(p1, 'move');
+      await coach('move', async ({ result, observation }) => {
+        assert.equal(result.status, 'complete', result.reason);
+        assert.equal(observation.lines.filter(line => line.startsWith('|-mega|')).length, 2);
+        assert.equal(observation.own.request.active[0].canMegaEvo, undefined);
+        assert.ok(observation.lines.some(line => line.startsWith('|-boost|p2a: Staraptor|def|1')));
+      });
+      await send(p1, '/choose move 4, move 4|' + two.rqid, two.room);
+      await send(p2, '/choose move 4, move 4', two.room);
+      await p1.waitForFunction(rqid => PS.room.request?.rqid > rqid, two.rqid);
+      await decision(p1, 'move');
+      await coach('move', async ({ result, observation }) => {
+        assert.equal(result.status, 'complete', result.reason);
+        assert.equal(observation.cutoff.turn, 3);
+      });
+      console.log(JSON.stringify({ fullServerMega: true, preview: true, observedMega: 2, lastVerifiedTurn: 3 }));
+      return;
+    }
     // Only the synthetic players know these picks. The coach never submits a choice.
     await send(p1, '/choose team 2143|' + first.rqid, first.room);
     await send(p2, '/choose team 2156', first.room);

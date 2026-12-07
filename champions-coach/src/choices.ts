@@ -16,7 +16,8 @@ export function enumerateChoices(battle: Battle, player: Player, allowMega = fal
     if (!pokemon || pokemon.fainted || pokemon.volatiles.commanding) {
       return [{ id: 'Pass', protocol: 'pass', weight: 1 }];
     }
-    const moves: RequestedMove[] = pokemon.getMoveRequestData().moves;
+    const request = pokemon.getMoveRequestData();
+    const moves: RequestedMove[] = request.moves;
     const legal = moves.flatMap<SlotChoice>((move, index) => {
       if (move.disabled) return [];
       const protocol = 'move ' + (index + 1);
@@ -54,7 +55,7 @@ export function enumerateChoices(battle: Battle, player: Player, allowMega = fal
     if (!legal.length && (pokemon.getLockedMove() || !moves.some(move => !move.disabled))) {
       return [{ id: 'Forced move in slot ' + (slot + 1), protocol: 'default', weight: 1 }];
     }
-    if (allowMega && pokemon.canMegaEvo) {
+    if (allowMega && request.canMegaEvo) {
       return [...legal, ...legal.filter(choice => choice.protocol.startsWith('move '))
         .map(choice => ({ ...choice, id: choice.id + ' (Mega)', protocol: choice.protocol + ' mega' }))];
     }

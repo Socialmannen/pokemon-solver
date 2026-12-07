@@ -18,11 +18,16 @@ export function readStandardClient(allowedCommands, official, statusOnly = false
   const request = room.request;
   const side = modern ? room.side?.id : room.side;
   const scope = ['p1', 'p2'].includes(side) ? { room: room.id, side } : undefined;
+  const battle = room.battle;
+  const queue = battle?.stepQueue;
   if (!connected || (modern && room.connected !== true)) return unavailable('disconnected', scope);
   if (room.battle?.ended) return unavailable('ended', scope);
   if (!['p1', 'p2'].includes(side) || request?.side?.id !== side || request.wait ||
       !Number.isSafeInteger(request.rqid) || request.rqid < 0 || !Array.isArray(request.side.pokemon)) {
-    return unavailable('request', request?.side?.id && request.side.id !== side ? undefined : scope);
+    const ots = official && Array.isArray(queue) && queue.length <= 15_000 &&
+      queue.findLast(line => typeof line === 'string' && /^\|uhtml(?:change)?\|otsrequest\|/.test(line));
+    return unavailable(ots?.startsWith?.('|uhtml|') ? 'ots' : 'request',
+      request?.side?.id && request.side.id !== side ? undefined : scope);
   }
 
   // A recommendation is a complete decision. Leave partially entered or
@@ -34,12 +39,15 @@ export function readStandardClient(allowedCommands, official, statusOnly = false
     return unavailable('choice', scope);
   }
 
-  const battle = room.battle;
-  const queue = battle?.stepQueue;
   if (!Array.isArray(queue) || !Number.isSafeInteger(battle.currentStep) || queue.length > 15_000) return unavailable('log', scope);
-  if (battle.currentStep < queue.length) return unavailable('catchup', scope);
   const phase = request.teamPreview === true ? 'teampreview' :
     request.forceSwitch?.includes(true) ? 'switch' : request.active?.length === 2 ? 'move' : null;
+  if (battle.currentStep < queue.length && !(official && phase === 'teampreview' &&
+      queue.slice(battle.currentStep).every(line => typeof line === 'string' &&
+        /^\|uhtml(?:change)?\|otsrequest\|/.test(line)))) return unavailable('catchup', scope);
+  const chosen = request.maxChosenTeamSize ?? request.maxTeamSize ?? request.chosenTeamSize;
+  if (official && phase === 'teampreview' && (request.side.pokemon.length !== 6 ||
+      (chosen !== undefined && chosen !== 4))) return unavailable('team-size', scope);
   if (official && phase === 'move' && request.active.some(mon => mon && (
     !Array.isArray(mon.moves) || !mon.moves.length || mon.moves.some(move => !move.disabled &&
       !/^(?:adjacentAlly|adjacentAllyOrSelf|adjacentFoe|all|allAdjacent|allAdjacentFoes|allies|allySide|allyTeam|any|foeSide|normal|randomNormal|scripted|self)$/.test(move.target))
@@ -59,6 +67,7 @@ export function readStandardClient(allowedCommands, official, statusOnly = false
   }));
   if (pokemon.some(mon => !mon.ident?.startsWith(side + ': '))) return null;
   const own = { ...pick(request, ['rqid', 'teamPreview', 'maxTeamSize']), side: { id: side, pokemon } };
+  if (phase === 'teampreview' && Number.isSafeInteger(chosen)) own.maxTeamSize = chosen;
   if (Array.isArray(request.forceSwitch)) own.forceSwitch = request.forceSwitch.map(flag => flag === true);
   if (Array.isArray(request.active)) own.active = request.active.map(mon => mon && ({
     ...pick(mon, ['trapped', 'maybeTrapped', 'maybeDisabled', 'canMegaEvo']),

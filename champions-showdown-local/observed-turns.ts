@@ -12,6 +12,15 @@ const matchesPrefix = (events: string[], prefix: string[]) =>
   prefix.length <= events.length && prefix.every((line, i) => line === events[i]);
 const unsupported = new Set(['drag', 'replace', 'swap', '-transform', '-formechange', '-mega', 'detailschange']);
 
+export function observedMega(change: string, confirmation?: string) {
+  const [, event, actor, details] = change.split('|');
+  const [, effect, sameActor, base, item] = confirmation?.split('|') ?? [];
+  const key = slot(actor);
+  if (event !== 'detailschange' || !key || effect !== '-mega' || actor !== sameActor ||
+      !details?.split(',')[0]?.includes('-Mega') || !base || !item) return null;
+  return { key, actor: actor!, details, base, item };
+}
+
 export function openingPrefix(events: string[]) {
   const end = events.indexOf('|turn|1');
   return end < 0 ? null : events.slice(0, end + 1);
@@ -21,9 +30,17 @@ function turnEvidence(lines: string[]) {
   const moves = new Map<string, { name: string; target?: string }>();
   const entrants = new Map<string, { species: string; name: string }>();
   const interrupted = new Set<string>();
-  for (const line of lines) {
+  const megas = new Set<string>();
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index]!;
     const [, event, actor, data, target, ...tags] = line.split('|');
     const key = slot(actor);
+    const mega = observedMega(line, lines[index + 1]);
+    if (mega && !megas.has(mega.key)) {
+      megas.add(mega.key);
+      index++;
+      continue;
+    }
     if (unsupported.has(event ?? '')) return { unknown: event! } as const;
     if (event === 'switch' && key && actor && data && moves.size === 0 && !entrants.has(key)) {
       entrants.set(key, { species: data.split(',')[0]!, name: actor.slice(5) });
@@ -36,7 +53,7 @@ function turnEvidence(lines: string[]) {
   }
   const damage = lines.filter(line => line.startsWith('|-damage|'));
   const direct = damage.filter(line => !line.includes('|[from] '));
-  return { moves, entrants, interrupted, samples: damage.length ? 16 : 4,
+  return { moves, entrants, interrupted, megas, samples: damage.length ? 16 : 4,
     sweepHitIndex: direct.length === 1 && !lines.some(line => line.startsWith('|-hitcount|'))
       ? lines.indexOf(direct[0]!) : -1 };
 }
@@ -61,14 +78,14 @@ function historicalChoices(battle: Battle, side: Side, evidence: Extract<ReturnT
   }
   if (team.requestState !== 'move') return [];
   const names = team.active.map(mon => mon?.getMoveRequestData().moves);
-  return enumerateChoices(battle, side, false, evidence.entrants.size > 0).map(choice => choice.protocol)
+  return enumerateChoices(battle, side, true, evidence.entrants.size > 0).map(choice => choice.protocol)
     .filter(protocol => protocol.split(', ').every((action, i) => {
       const key = at(side, i);
       if (evidence.entrants.has(key)) return matchesSwitch(action, key);
       const mon = team.active[i];
       if (!mon || mon.fainted) return action === 'pass';
-      const [, number, location] = /^move (\d+)(?: (-?\d+))?$/.exec(action) ?? [];
-      if (!number) return false;
+      const [, number, location, mega] = /^move (\d+)(?: (-?\d+))?( mega)?$/.exec(action) ?? [];
+      if (!number || Boolean(mega) !== evidence.megas.has(key)) return false;
       const observed = evidence.moves.get(key);
       if (!observed) return evidence.interrupted.has(key);
       return names[i]?.[Number(number) - 1]?.id === battle.dex.moves.get(observed.name).id &&

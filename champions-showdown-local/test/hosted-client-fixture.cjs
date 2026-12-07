@@ -109,6 +109,19 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
     const mutate = fn => page.evaluate(fn);
     await page.goto(opening);
     await page.bringToFront();
+    await page.evaluate(() => {
+      const { room } = PS;
+      room.previewRequest = room.request;
+      room.request = null;
+      room.battle.stepQueue.push('|uhtml|otsrequest|Fiktiv fråga om öppet lagblad');
+    });
+    await popup.waitForFunction(() => document.querySelector('#decision-status').textContent.includes('öppet lagblad'));
+    assert.ok(await popup.locator('#solve').isDisabled());
+    await page.evaluate(() => {
+      const { room } = PS;
+      room.battle.stepQueue.push('|uhtmlchange|otsrequest|');
+      room.request = room.previewRequest;
+    });
     await popup.waitForFunction(() => document.querySelector('#decision-status').textContent === 'Lagval · tur 0');
     assert.equal(await popup.locator('input[type=checkbox]').count(), 0);
     const first = await advice();

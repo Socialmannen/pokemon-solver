@@ -72,6 +72,12 @@ test('classic hosted team preview is readable before a pick, including in the si
   const read = get(new URL(liveUrl), { app });
   const official = { origin: officialPlayOrigin, formatId: officialFormatId, tiers: officialTiers };
   expect(read(publicCommands, official).request.teamPreview).toBe(true);
+  expect(read(publicCommands, official).request.maxTeamSize).toBe(4);
+  room.battle.stepQueue = [...preview.lines, '|uhtml|otsrequest|Fiktiv HTML', '|uhtmlchange|otsrequest|'];
+  const duringPrompt = read(publicCommands, official);
+  expect(duringPrompt.request.maxTeamSize).toBe(4);
+  expect(duringPrompt.lines).not.toContain('|uhtml|otsrequest|Fiktiv HTML');
+  room.battle.stepQueue = preview.lines;
   room.choice.done = 1;
   expect(read(publicCommands, official)).toEqual({ unavailable: 'choice' });
   room.choice.done = 0;

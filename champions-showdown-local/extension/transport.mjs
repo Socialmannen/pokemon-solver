@@ -119,6 +119,8 @@ export async function activeStandardClient(tabs, scripting, hosted = false) {
         choice: 'Du har börjat eller skickat ett val. Analysera innan första valet på nästa begäran.',
         catchup: 'Vänta tills matchanimationerna hunnit ikapp.',
         targets: 'Väntar tills dragens mål kan verifieras.',
+        ots: 'Väntar på en egen lagvalsbegäran medan frågan om öppet lagblad visas.',
+        'team-size': 'En egen komplett begäran om att välja fyra av sex Pokémon krävs.',
         log: 'Tillägget kunde inte läsa den synliga matchloggen.',
       };
       throw new Error(reasons[view.unavailable] ?? 'Inget öppet eget Showdown-val');

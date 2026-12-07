@@ -108,10 +108,11 @@ export function ownRequest(request, side) {
       Array.isArray(request.active) && request.active.length === 2 ? 'move' : null;
   if (!mode) throw new Error('Okänd requesttyp');
   const result = { mode, side: { id: side, pokemon } };
-  if (mode === 'teampreview') result.maxTeamSize = natural(request.maxTeamSize ?? 4, 'lagstorlek');
+  if (mode === 'teampreview') result.maxTeamSize = natural(request.maxChosenTeamSize ?? request.maxTeamSize ?? request.chosenTeamSize ?? 4, 'lagstorlek');
   if (mode === 'switch') result.forceSwitch = request.forceSwitch.map(flag => flag === true);
   if (mode === 'move') result.active = request.active.map(mon => mon && ({
-    ...fields(mon, ['trapped', 'maybeTrapped', 'maybeDisabled', 'canMegaEvo']),
+    ...fields(mon, ['trapped', 'maybeTrapped', 'maybeDisabled']),
+    ...(mon.canMegaEvo === true ? { canMegaEvo: true } : {}),
     moves: mon.moves.map(move => fields(move, ['id', 'move', 'pp', 'maxpp', 'target', 'disabled'])),
   }));
   return result;
