@@ -253,6 +253,50 @@ test('the coach retunes an underestimated attack and keeps serving after an unex
   }
 }, 30_000);
 
+test('a forced switch retries with damage-compatible sets in JSON and streaming training', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'champions-damage-switch-test-'));
+  const path = join(folder, 'opponents.json');
+  const baseline = structuredClone(fixturesModel.hypotheses[0]!.opponent);
+  baseline[1]!.moves[0] = 'Close Combat';
+  await Bun.write(path, JSON.stringify({ format: '[Gen 9 Champions] VGC 2026 Reg M-D',
+    opponentSets: baseline.map(set => ({ ...set, weight: 1, completeness: 'complete' })) }));
+  const server = spawnCoach(['--official-training', '--opponents', path]);
+  try {
+    const { transport } = await boundCoach(server);
+    const actual = structuredClone(baseline);
+    actual[1] = { ...actual[1]!, item: 'Choice Band', nature: 'Adamant', evs: { atk: 32, spd: 32, hp: 2 } };
+    const own = structuredClone(fixturesModel.own);
+    own[1]!.moves[3] = 'Swords Dance';
+    const model = { ...fixturesModel, own, source: {
+      room: 'battle-' + officialFormatId + '-953', tab: officialCapture, capture: officialCapture,
+    } };
+    const battle = start(own, actual, model.side, [1, 2, 3, 4]);
+    applyStep(battle, { p1: 'team 1234', p2: 'team 1234' });
+    for (let turn = 0; turn < 2; turn++) {
+      applyStep(battle, { p1: 'move 2, move 4', p2: 'move 2, move 1 2' });
+    }
+    expect(battle.p1.requestState).toBe('switch');
+    const { observation } = snapshot(battle, model, 3);
+    const packed = Teams.pack(battle.p1.team);
+    const interim: unknown[] = [];
+    const streamed = await requestTrainingAdvice(observation, true, transport, packed, undefined,
+      { progress: report => { interim.push(report); } });
+    expect(interim[0]).toMatchObject({ status: 'preliminary', phase: 'switch' });
+    expect(streamed).toMatchObject({ status: 'complete', phase: 'switch', cutoff: { requestId: 3 },
+      hypothesisSource: 'damage-adjusted' });
+    expect(battle.p1.choose(streamed.recommendation.protocol)).toBe(true);
+    expect(battle.p1.isChoiceDone()).toBe(true);
+    battle.p1.clearChoice();
+    const direct = await requestTrainingAdvice(observation, true, transport, packed);
+    expect(direct).toMatchObject({ status: 'complete', phase: 'switch', hypothesisSource: 'damage-adjusted' });
+    expect(battle.p1.choose(direct.recommendation.protocol)).toBe(true);
+  } finally {
+    server.kill();
+    await server.exited;
+    await rm(folder, { recursive: true, force: true });
+  }
+}, 40_000);
+
 test('imports a saved public replay and an optional own Showdown sideupdate packet', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'champions-replay-test-'));
   try {

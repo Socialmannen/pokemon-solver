@@ -160,7 +160,7 @@ const server = Bun.serve({ hostname, port, maxRequestBodySize: 2 * 1024 * 1024, 
       };
       let updated = !model && Boolean(adaptedTrainingModel);
       let result = analyze(model ?? adaptedTrainingModel ?? currentTrainingModel!, updated);
-      if (!model && currentTrainingModel && state.request.mode === 'move' && result.status === 'unmatched') {
+      if (!model && currentTrainingModel && state.request.mode !== 'teampreview' && result.status === 'unmatched') {
         const alternative = damageHypotheses(adaptedTrainingModel ?? currentTrainingModel, state);
         if (alternative) {
           const retried = analyze(alternative, true);

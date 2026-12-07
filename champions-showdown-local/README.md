@@ -26,6 +26,8 @@ För verifierade dragpar i officiella träningsläget vägs positionspoängen fr
 
 En kort Showdown-simulering jämför också alternativa drag och mål med partnerns val låst. Den kan lägga till alternativ i kortlistan. Huvudsökningen rangordnar dem över alla representerade motdrag och scenarier. Värdet för en utslagning finns kvar i positionspoängen när motståndaren tar in en reserv.
 
+Vid både dragval och tvingat byte kan servern pröva alternativa motståndarset när direkt skada i loggen avviker från modellen. Ett simulerat råd kräver fortfarande att ett scenario återskapar loggen och den egna aktuella begäran.
+
 Lottningen använder högst fyra dragpar inom `0,03 × max(1, |bästa poäng|)` positionspoäng från bästa dragparet. Vikten avtar exponentiellt med avståndet till bästa poäng och är ungefär 1,8 procent av bästa dragparets vikt vid gränsen. Rum, spelarsida, tur och request-ID ger ett fast lottfrö. Ny simulerad information kan ändra rangordningen eller vilka dragpar som kvalar in. Positionspoängen är en heuristik på skalan −100 till +100. Preliminära råd bygger på egna lagliga val och det synliga läget när en simulering saknas.
 
 Det senaste lyckade rådet i matchen visas som inaktuellt när du börjar välja eller ett nytt beslut läses in. För det nya beslutet kan panelen först visa ett preliminärt råd. När det korta simuleringspasset tar slut visar panelen bästa verifierade råd hittills och en fördjupad sökning körs i en separat tråd. När underlaget förbättras kan rådet uppdateras medan beslutet är öppet. Den senast verifierade rekommendationen ligger kvar om sökningen tar slut utan bättre underlag. **Pausa**, nästa begäran eller en stängd panel avbryter arbetet för den gamla beslutspunkten. Alla drag väljs av spelaren i Showdown.

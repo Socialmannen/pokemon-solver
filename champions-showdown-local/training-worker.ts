@@ -35,11 +35,12 @@ worker.onmessage = ({ data: { model, observation, expected, adjustDamage, firstP
   const provisional = state.request?.mode === 'teampreview' ? null : fallback('');
   if (provisional) send('progress', provisional);
 
+  const canAdjustDamage = adjustDamage && (state.request?.mode === 'move' || state.request?.mode === 'switch');
   const first = analyze(model, firstPassMs, 2_000);
   const needsMore = first.status === 'incomplete' ||
     ('reconstructionPartial' in first && first.reconstructionPartial) ||
     ('searchPartial' in first && first.searchPartial);
-  if (!needsMore && (first.status === 'complete' || !adjustDamage || state.request?.mode !== 'move')) {
+  if (!needsMore && (first.status === 'complete' || !canAdjustDamage)) {
     finish(first);
     return;
   }
@@ -53,7 +54,7 @@ worker.onmessage = ({ data: { model, observation, expected, adjustDamage, firstP
     send('done', continued);
     return;
   }
-  if (adjustDamage && state.request?.mode === 'move' && continued.status === 'unmatched') {
+  if (canAdjustDamage && continued.status === 'unmatched') {
     const alternative = damageHypotheses(model, state);
     if (alternative) {
       const adapted = analyze(alternative, Infinity, searchUntilNodeLimit);
