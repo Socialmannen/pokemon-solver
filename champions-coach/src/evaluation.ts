@@ -18,14 +18,13 @@ export function evaluatePosition(position: Position, perspective: 'p1' | 'p2'): 
   const own = perspective === 'p1' ? position.p1 : position.p2;
   const foe = perspective === 'p1' ? position.p2 : position.p1;
   const opponent = perspective === 'p1' ? 'p2' : 'p1';
-  const material = clamp(sideMaterial([...own, ...(position.reserves?.[perspective] ?? [])]) -
-    sideMaterial([...foe, ...(position.reserves?.[opponent] ?? [])]));
-  const koRate = (team: Position['p1'], targets: Position['p1']) => average(team, attacker => {
-    if (!attacker.alive || attacker.moves?.length === 0) return 0;
-    const threats = targets.filter(target => target.alive && target.hp / Math.max(1, target.maxHp) <= 0.25).length;
-    return threats / Math.max(1, targets.filter(target => target.alive).length);
-  });
-  const koThreat = clamp(koRate(own, foe) - koRate(foe, own));
+  const ownTeam = [...own, ...(position.reserves?.[perspective] ?? [])];
+  const foeTeam = [...foe, ...(position.reserves?.[opponent] ?? [])];
+  const material = clamp(sideMaterial(ownTeam) - sideMaterial(foeTeam));
+  // An actual knockout must retain its value after the replacement comes in.
+  const koPressure = (team: Position['p1']) => average(team.filter(mon => mon.species), mon =>
+    mon.alive ? Math.max(0, 0.5 - 2 * mon.hp / Math.max(1, mon.maxHp)) : 1);
+  const koThreat = clamp(koPressure(foeTeam) - koPressure(ownTeam));
   const speedScore = (team: Position['p1'], opposingTeam: Position['p1'], teamTailwind: number, opposingTailwind: number, trickRoom: boolean) => {
     const ours = team.filter(mon => mon.alive && mon.effectiveSpeed !== undefined);
     const theirs = opposingTeam.filter(mon => mon.alive && mon.effectiveSpeed !== undefined);

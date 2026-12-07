@@ -1,7 +1,8 @@
 import type { Battle } from '../champions-coach/node_modules/pokemon-showdown/dist/sim/battle.js';
+import { evaluatePosition } from '../champions-coach/src/evaluation';
 import { decisionLottery } from '../champions-coach/src/lottery';
 import { rankCandidates, type Outcome } from '../champions-coach/src/matrix';
-import type { Choice } from '../champions-coach/src/simulator';
+import { searchOneTurn, type Choice, type SnapshotScenario } from '../champions-coach/src/simulator';
 import type { Side } from './coach';
 
 export function moveCoverage(battle: Battle, side: Side, choices: Choice[], limit: number) {
@@ -26,6 +27,36 @@ export function moveCoverage(battle: Battle, side: Side, choices: Choice[], limi
   const megas = [0, 1].map(slot => choices.find(choice => choice.protocol.split(', ')[slot]?.endsWith(' mega')));
   const required = [...new Set([ordinary, ...representatives, ...megas].filter(choice => choice !== undefined))];
   return [...new Set([...required, ...choices])].slice(0, Math.max(limit, required.length));
+}
+
+export function probeMoveAlternatives(side: Side, scenario: SnapshotScenario, legal: Choice[],
+  baseline: Choice[], extra: number, timeMs: number) {
+  const anchor = baseline.find(choice => !choice.protocol.includes(' mega'));
+  const reply = scenario.opponentChoices?.[0];
+  if (!anchor || !reply || !extra) return baseline;
+  const actions = anchor.protocol.split(', ');
+  // Compare changes to a single slot with the same partner and reply. Keep the
+  // baseline coverage, including legal Mega pairs and defensive moves.
+  const alternatives = legal.filter(choice => {
+    const pair = choice.protocol.split(', ');
+    return pair.filter((action, slot) => action === actions[slot]).length === 1;
+  });
+  if (!alternatives.length) return baseline;
+  const candidates = [anchor, ...alternatives];
+  const probe = searchOneTurn({ player: side, ownChoices: candidates,
+    scenarios: [{ ...scenario, opponentChoices: [reply] }], allowReserves: true,
+    timeMs, nodeBudget: candidates.length * 3, minSamples: 1, seed: 853 },
+  new Map([[scenario.setId, 1]]), evaluatePosition);
+  if (!probe.minimumSamplesComplete) return baseline;
+
+  const scores = new Map(probe.rows.map(row => [row.ownProtocol, row.score]));
+  const existing = new Set(baseline.map(choice => choice.protocol));
+  const ranked = alternatives.filter(choice => !existing.has(choice.protocol))
+    .sort((a, b) => scores.get(b.protocol)! - scores.get(a.protocol)!);
+  const perSlot = actions.map((action, slot) => ranked.find(choice => choice.protocol.split(', ')[slot] !== action));
+  const competitive = ranked.filter(choice => scores.get(choice.protocol)! >= scores.get(anchor.protocol)!);
+  const additions = [...new Set([...perSlot, ...competitive].filter(choice => choice !== undefined))];
+  return [...baseline, ...additions.slice(0, extra)];
 }
 
 export function chooseExpectedMove(rows: Outcome[], seed: number) {

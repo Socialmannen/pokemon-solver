@@ -41,3 +41,15 @@ test('robust ranking uses averaged response outcomes', () => {
   ];
   expect(rankCandidates(rows).robust[0]?.ownPair).toBe('A');
 });
+
+test('knocking out a weakened opponent improves the score even after a replacement comes in', () => {
+  const active = { species: 'Target', hp: 1, maxHp: 100, alive: true };
+  const replacement = { ...active, species: 'Replacement', hp: 100 };
+  const field = { trickRoomTurns: 0, tailwindTurnsP1: 0, tailwindTurnsP2: 0 };
+  const p1 = [{ ...replacement, species: 'Attacker' }];
+  const weakened = evaluatePosition({ p1, p2: [active], field, reserves: { p1: [], p2: [replacement] } }, 'p1');
+  const knockedOut = evaluatePosition({ p1, p2: [replacement], field,
+    reserves: { p1: [], p2: [{ ...active, hp: 0, alive: false }] } }, 'p1');
+  expect(knockedOut.koThreat).toBeGreaterThan(weakened.koThreat);
+  expect(knockedOut.total).toBeGreaterThan(weakened.total);
+});

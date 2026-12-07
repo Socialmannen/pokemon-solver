@@ -7,7 +7,7 @@ import { enumerateChoices, enumerateReplacements } from '../champions-coach/src/
 import { TeamValidator } from '../champions-coach/node_modules/pokemon-showdown/dist/sim/team-validator.js';
 import { format, officialCapture, ownRequest, publicProtocol, readObservation, version } from './extension/protocol.mjs';
 import { continueFromObservation, observedMega, openingPrefix, type ReconstructionDiagnostics } from './observed-turns';
-import { chooseExpectedMove, moveCoverage, moveDecisionSeed } from './move-ranking';
+import { chooseExpectedMove, moveCoverage, moveDecisionSeed, probeMoveAlternatives } from './move-ranking';
 import { damageShortlist } from './damage-shortlist';
 
 export const formatid = 'gen9championsvgc2026regmd';
@@ -299,12 +299,12 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
   const searchStarted = performance.now();
   const ownLegal = observedModel && phase === 'move' ? compatible.map(({ battle }) =>
     new Set(enumerateChoices(battle, model.side, true).map(choice => choice.protocol))) : [];
-  const shortlist = (battle: Battle, side: Side) => {
-    const legal = enumerateChoices(battle, side, true, !observedModel || side !== model.side)
+  const legalPairs = (battle: Battle, side: Side) => enumerateChoices(battle, side, true, !observedModel || side !== model.side)
     .filter(choice => side !== model.side || !observedModel ||
       (choice.protocol.split(', ').every(action => action.startsWith('move ') || action === 'pass') &&
         ownLegal.every(legal => legal.has(choice.protocol))))
     .sort((a, b) => (a.policyPenalty ?? 0) - (b.policyPenalty ?? 0) || b.weight - a.weight || a.protocol.localeCompare(b.protocol));
+  const shortlist = (battle: Battle, side: Side, legal = legalPairs(battle, side)) => {
     const withMegaCoverage = (choices: typeof legal) => {
       const slots = [0, 1].map(slot => choices.find(choice => choice.protocol.split(', ')[slot]?.endsWith(' mega')))
         .filter(choice => choice !== undefined);
@@ -320,9 +320,22 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
   };
   const scenarios = compatible.map(({ hypothesis, battle }) => ({ setId: hypothesis.id, battle: battle.toJSON(),
     opponentChoices: phase === 'move' ? shortlist(battle, other(model.side)) : undefined }));
-  const ownChoices = phase === 'move' ? shortlist(compatible[0]!.battle, model.side) : undefined;
+  const ownBattle = compatible[0]!.battle;
+  const allOwn = phase === 'move' ? legalPairs(ownBattle, model.side) : [];
+  let ownChoices = phase === 'move' ? shortlist(ownBattle, model.side, allOwn) : undefined;
   if (observedModel && phase === 'move' && (!ownChoices?.length || scenarios.some(scenario => !scenario.opponentChoices?.length))) {
     return { status: 'unmatched', reason: 'Lagliga dragpar kunde inte verifieras i alla kompatibla lägen', cutoff };
+  }
+  if (expectedMoves && ownChoices?.length) {
+    const bestScenario = compatible.reduce((best, candidate, index) =>
+      candidate.hypothesis.weight > compatible[best]!.hypothesis.weight ? index : best, 0);
+    try {
+      ownChoices = probeMoveAlternatives(model.side, scenarios[bestScenario]!, allOwn, ownChoices,
+        Math.min(4, maxPairs), 350);
+    } catch {
+      // The short probe can hit an unsupported combination. The full search
+      // still has its ordinary shortlist and verifies every reported choice.
+    }
   }
   const total = compatible.reduce((sum, { hypothesis }) => sum + hypothesis.weight, 0);
   const weights = new Map(compatible.map(({ hypothesis }) => [hypothesis.id, hypothesis.weight / total]));
@@ -333,9 +346,10 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
     return sum + enumerateReplacements(battle, model.side).length * replies;
   }, 0);
   const nodeBudget = Math.max(24, branchCount * 5);
+  const searchBudget = options?.searchMs ?? 8_000;
   const search = searchOneTurn({ player: model.side, scenarios, ownChoices, expectedFormat: formatid, allowReserves: true,
     maxDepth: 1, minSamples: 2, nodeBudget,
-    timeMs: options?.damageShortlist ? Math.max(1, 8_000 - (performance.now() - searchStarted)) : options?.searchMs ?? 8_000, seed: 116 },
+    timeMs: options?.damageShortlist || expectedMoves ? Math.max(1, searchBudget - (performance.now() - searchStarted)) : searchBudget, seed: 116 },
     weights, evaluatePosition);
   if (!search.minimumSamplesComplete) return { status: 'incomplete', reason: 'Sökbudgeten räckte inte till motdragen i kortlistan', cutoff };
   const robust = expectedMoves ? undefined : rankCandidates(search.rows).robust[0];

@@ -4,7 +4,7 @@ import { rankCandidates, type Outcome } from '../../champions-coach/src/matrix';
 import { Battle } from '../../champions-coach/node_modules/pokemon-showdown/dist/sim/battle.js';
 import { applyStep, publicLog, start, type Set } from '../coach';
 import catalog from '../catalogs/reg-md-doubles.json';
-import { chooseExpectedMove, moveCoverage, moveDecisionSeed } from '../move-ranking';
+import { chooseExpectedMove, moveCoverage, moveDecisionSeed, probeMoveAlternatives } from '../move-ranking';
 import { fixturesModel } from './fixtures';
 
 const row = (action: string, score: number, reply = 'r1', setId = 'a', setWeight = 1, opponentReplyWeight = 1): Outcome =>
@@ -85,4 +85,34 @@ test('Showdown resolves Mega Staraptor immunity, Mega Lopunny Scrappy and the sa
   expect(shortlist.some(protocol => protocol.split(', ')[1]?.startsWith('move 4'))).toBe(true); // Protect
   expect(shortlist.some(protocol => /^move 1 \d mega, move [123]/.test(protocol) ||
     /^move [124](?: [12])?, move [123](?: [12])?$/.test(protocol))).toBe(true);
+});
+
+test('a same-target probe brings High Horsepower into the shortlist against healthy Heatran', () => {
+  const own = [species('Rillaboom'), species('Froslass'), ...fixturesModel.own.slice(2)];
+  const heatran = { ...species('Heatran'), moves: ['Stealth Rock'] };
+  const slowReserve = { ...species('Kingambit'), species: 'Torkoal', ability: 'White Smoke', item: '', moves: ['Protect'] };
+  const opponent = [heatran, { ...species('Staraptor'), moves: ['Protect'] },
+    species('Kingambit'), slowReserve, ...fixturesModel.hypotheses[0]!.opponent.slice(4)];
+  const battle = start(own, opponent, 'p1', [1, 2, 3, 4]);
+  applyStep(battle, { p1: 'team 1234', p2: 'team 1234' });
+  const baselineMove = 'move 2 1, move 4';
+  const coverageMove = 'move 4 1, move 4';
+  const reply = { id: 'Set hazards and protect', protocol: 'move 1, move 1', weight: 1 };
+  const all = enumerateChoices(battle, 'p1', true);
+  const baseline = all.filter(choice => choice.protocol === baselineMove);
+  expect(baseline).toHaveLength(1);
+  const simulate = (protocol: string, hp: number) => {
+    const copy = Battle.fromJSON(structuredClone(battle.toJSON()));
+    copy.p2.active[0]!.hp = hp;
+    applyStep(copy, { p1: protocol, p2: reply.protocol });
+    return publicLog(copy);
+  };
+  const targetFainted = (log: string) => log.includes('|faint|p2a: Heatran');
+  expect(targetFainted(simulate(baselineMove, 65))).toBe(false);
+  expect(targetFainted(simulate(coverageMove, 65))).toBe(true);
+  expect(targetFainted(simulate(baselineMove, 5))).toBe(true);
+  battle.p2.active[0]!.hp = 65;
+  const shortlist = probeMoveAlternatives('p1', { setId: 'heatran', battle: battle.toJSON(), opponentChoices: [reply] },
+    all, baseline, 3, 2_000);
+  expect(shortlist.map(choice => choice.protocol)).toContain(coverageMove);
 });
