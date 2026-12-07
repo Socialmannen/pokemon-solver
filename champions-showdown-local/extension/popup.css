@@ -1,6 +1,10 @@
 :root { color-scheme: light dark; font: 14px system-ui, sans-serif; }
 body { margin: 0; padding: 18px; }
 h1 { font-size: 20px; margin: 0 0 12px; }
+#previous { margin-top: 18px; border-top: 1px solid GrayText; }
+#previous h2 { font-size: 14px; }
+#team-choice { display: block; margin-bottom: 7px; }
+#team-choice[hidden] { display: none; }
 form { display: grid; gap: 7px; margin-top: 14px; }
 [hidden] { display: none; }
 button { width: fit-content; padding: 5px 10px; }

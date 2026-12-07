@@ -125,7 +125,8 @@ async function main() {
       const exit = once(server, 'exit');
       try {
         await ready(server);
-        await popup.bringToFront();
+        await tab.goto(origin + '/capture?tab=' + encodeURIComponent(source.tab));
+        await tab.bringToFront();
         await popup.locator('#capture-file').setInputFiles(capture);
         await popup.locator('#from-file button').click();
         await popup.waitForFunction(() => document.querySelector('#result').textContent.startsWith('Rekommendation'), null, { timeout: 25_000 });

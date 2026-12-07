@@ -61,6 +61,8 @@ async function main() {
       await writeFile(manifestFile, JSON.stringify(manifest));
       const protocolFile = join(copied, 'protocol.mjs');
       await writeFile(protocolFile, (await readFile(protocolFile, 'utf8')).replace('48731', String(coachPort)));
+      const sessionFile = join(copied, 'training-session.mjs');
+      await writeFile(sessionFile, (await readFile(sessionFile, 'utf8')).replace('30_000', '8_000'));
       let serverArgs = ['--inspect-only'];
       let team;
       let opponentSheet;

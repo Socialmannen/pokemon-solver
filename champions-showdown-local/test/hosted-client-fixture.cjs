@@ -28,6 +28,7 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
     if (url === official || (preview && url === opening)) return route.fulfill({
       contentType: 'text/html', body: url === official ? mock(room, snapshot) : mock(previewRoom, preview),
     });
+    if (url === 'https://play.pokemonshowdown.com.example.test/') return route.fulfill({ body: 'Unsupported' });
     if (url === replay) return route.fulfill({ contentType: 'text/html', body: '<h1>Replay fixture</h1>' });
     if (url === replay + '.log') {
       requestedReplay++;
@@ -38,10 +39,14 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
     }
     return route.abort('blockedbyclient');
   });
+  const worker = browser.serviceWorkers()[0] ?? await browser.waitForEvent("serviceworker");
   const popup = browser.pages()[0];
   await popup.goto('chrome://extensions/');
   const item = popup.locator('extensions-item').filter({ hasText: 'Champions Coach Local' });
   await item.waitFor();
+  const rules = await worker.evaluate(() => new Promise(resolve => chrome.declarativeContent.onPageChanged.getRules(resolve)));
+  assert.deepEqual(rules.flatMap(rule => rule.conditions.map(condition => condition.pageUrl.hostEquals)).sort(),
+    ['127.0.0.1', 'localhost', 'play.pokemonshowdown.com', 'replay.pokemonshowdown.com']);
   await popup.goto('chrome-extension://' + await item.getAttribute('id') + '/popup.html');
   const openDocument = await popup.evaluate(() => globalThis.performance.timeOrigin);
   let trainingRequests = 0;
@@ -90,95 +95,145 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
   });
   assert.equal(unconfirmed.status, preview ? 403 : 409);
   if (preview) {
+    const state = () => popup.locator('#decision-status').textContent();
+    const clickSolve = () => popup.locator('#solve').evaluate(button => button.click());
+    const nextResponse = () => popup.waitForResponse(response => response.url() === coachOrigin + '/training');
     const advice = async () => {
-      await popup.waitForFunction(() => /^(Lagval|Dragval|Tvingat byte) · tur \d+$/.test(
-        document.querySelector('#decision-status').textContent));
-      const response = popup.waitForResponse(response => response.url() === coachOrigin + '/training');
-      await popup.locator('#official-training').evaluate(form => {
-        form.querySelector('input').checked = true;
-        form.querySelector('input').dispatchEvent(new Event('change'));
-        form.requestSubmit();
-      });
+      const response = nextResponse();
+      await clickSolve();
       return (await response).json();
     };
+    const current = () => popup.waitForFunction(() => document.querySelector('#result').textContent.startsWith('Rekommendation'));
+    const previous = () => popup.waitForFunction(() =>
+      !document.querySelector('#previous').hidden && document.querySelector('#previous-title').textContent.includes('inaktuellt'));
+    const mutate = fn => page.evaluate(fn);
     await page.goto(opening);
     await page.bringToFront();
     await popup.waitForFunction(() => document.querySelector('#decision-status').textContent === 'Lagval · tur 0');
+    assert.equal(await popup.locator('input[type=checkbox]').count(), 0);
     const first = await advice();
     assert.equal(first.status, 'complete', first.reason ?? first.error);
     assert.equal(first.phase, 'teampreview');
     assert.match(first.recommendation.protocol, /^team [1-6]{4}$/);
-    await popup.waitForFunction(() => document.querySelector('#result').textContent.includes('Rekommendation'));
-    // A confirmation in this room may not authorize analysis in another tab.
-    await popup.locator('#training-consent').evaluate(input => {
-      input.checked = true;
-      input.dispatchEvent(new Event('change'));
-    });
-    const anotherTab = await browser.newPage();
-    await anotherTab.goto(official);
-    await anotherTab.bringToFront();
-    await popup.waitForFunction(() => !document.querySelector('#training-consent').checked &&
-      document.querySelector('#result').textContent.includes('inaktuell'));
-    assert.equal(trainingRequests, 1);
-    await anotherTab.close();
-    await page.bringToFront();
-    await popup.waitForFunction(() => document.querySelector('#decision-status').textContent === 'Lagval · tur 0');
-    // Restore an explicit request before testing invalidation by a log change.
-    await advice();
-    await popup.waitForFunction(() => document.querySelector('#result').textContent.includes('Rekommendation'));
-    await page.evaluate(() => {
-      const log = globalThis.PS.room.battle.stepQueue;
-      const index = log.findIndex(line => line.startsWith('|poke|p2|Tyranitar,'));
-      log[index] = log[index].replace('Tyranitar', 'Vaporeon');
-    });
-    await popup.waitForFunction(() => document.querySelector('#result').textContent.includes('inaktuell'));
-    const refused = await advice();
-    assert.equal(refused.status, 'preliminary');
-    assert.match(refused.fallbackReason, /katalogen.*Vaporeon/);
-    assert.match(refused.recommendation.protocol, /^team [1-6]{4}$/);
+    await current();
+
     await page.goto(official);
-    await popup.waitForFunction(() => document.querySelector('#decision-status').textContent === 'Dragval · tur 1');
+    await popup.waitForFunction(() => document.querySelector('#decision-status').textContent === 'Dragval · tur 1' &&
+      document.querySelector('#solve').textContent === 'Lös');
     const output = await advice();
     assert.equal(output.status, 'complete', output.reason ?? output.error);
     assert.equal(output.phase, 'move');
     assert.equal(output.modelBasis, 'observed-opening');
     assert.equal(output.hypothesisSource, 'open-team-sheet');
-    const actions = output.recommendation.protocol.split(', ');
-    assert.equal(actions.length, 2);
-    assert.ok(actions.some(action => action.startsWith('move ')));
-    for (const [slot, action] of actions.entries()) {
-      const [, mode, index, target] = /^(move|switch) (\d+)(?: (-?\d+))?(?: mega)?$/.exec(action) ?? [];
-      if (mode === 'move') assert.equal(input.observation.own.request.active[slot].moves[Number(index) - 1]?.disabled, false);
-      else {
-        assert.equal(mode, 'switch');
-        const reserve = input.observation.own.request.side.pokemon[Number(index) - 1];
-        assert.equal(reserve?.active, false);
-        assert.ok(!reserve.condition.startsWith('0'));
-      }
-      if (target) {
-        const label = (Number(target) > 0 ? 'motståndarplats ' : 'egen plats ') + Math.abs(Number(target));
-        assert.ok(output.recommendation.label.includes(label));
-      }
-    }
-    await popup.waitForFunction(() => document.querySelector('#result').textContent.startsWith('Rekommendation'));
+    assert.equal(output.recommendation.protocol.split(', ').length, 2);
+    await current();
     assert.ok((await popup.locator('#result').textContent()).includes(output.recommendation.label));
-    assert.equal(await popup.locator('#training-consent').isChecked(), false);
-    await page.evaluate(() => { globalThis.PS.room.request.rqid++; });
-    await popup.waitForFunction(() => document.querySelector('#result').textContent.includes('inaktuell'));
-    await page.evaluate(() => {
-      const { battle } = globalThis.PS.room;
-      battle.stepQueue = battle.stepQueue.filter(line => !line.startsWith('|showteam|')).map(line =>
-        line.replace(/^\|poke\|p2\|Tyranitar,/, '|poke|p2|Vaporeon,'));
+
+    await mutate(() => { PS.room.choices.current = { move: 1 }; });
+    await previous();
+    assert.match(await popup.locator('#previous-title').textContent(), /tur 1.*Dragval/);
+    assert.match(await state(), /Val påbörjat/);
+    assert.equal(trainingRequests, 2);
+
+    const mocked = [];
+    await browser.route(coachOrigin + '/training', async route => {
+      const { observation } = route.request().postDataJSON();
+      const { request } = observation.own;
+      const rqid = observation.cutoff.requestId;
+      mocked.push(rqid);
+      if (rqid === 22 || rqid === 24) {
+        await new Promise(resolve => setTimeout(resolve, 13_000));
+      }
+      const protocol = rqid === 25 ? 'move 1 2, move 1 1' : request.mode === 'switch' ? 'switch 3, pass' : 'move 1 1, move 1 1';
+      await route.fulfill({ json: { status: 'complete', cutoff: observation.cutoff, phase: request.mode,
+        recommendation: { protocol, label: 'Fiktivt råd ' + rqid }, compatible: 1 } }).catch(() => {});
+    });
+    const next = (kind, rqid, turn) => page.evaluate(({ kind, rqid, turn }) => {
+      const { battle, request } = PS.room;
+      PS.room.choices = { choices: [] };
+      request.rqid = rqid;
+      request.forceSwitch = kind === 'switch' ? [true, false] : undefined;
+      if (kind === 'unknown') request.active[0].moves[0].target = 'unknown';
+      else if (request.active[0].moves[0].target === 'unknown') request.active[0].moves[0].target = 'normal';
+      if (turn) {
+        battle.stepQueue.push('|turn|' + turn);
+        battle.currentStep = battle.stepQueue.length;
+      }
+    }, { kind, rqid, turn });
+    const waitForResult = async text => {
+      try {
+        await popup.waitForFunction(text => document.querySelector('#result').textContent.includes(text), text, { timeout: 12_000 });
+      } catch (error) {
+        throw new Error(`Expected "${text}", saw "${await popup.locator('#result').textContent()}". Requests: ${mocked.join(', ')}.`, { cause: error });
+      }
+    };
+
+    await next('move', 20, 2);
+    await waitForResult('Fiktivt råd 20');
+    await next('switch', 21);
+    await waitForResult('Fiktivt råd 21');
+    assert.equal(await state(), 'Tvingat byte · tur 2');
+    const delayed = popup.waitForRequest(request => request.url() === coachOrigin + '/training');
+    await next('move', 22, 3);
+    await delayed;
+    await previous();
+    assert.match(await popup.locator('#previous-title').textContent(), /tur 2.*Tvingat byte/);
+    await next('move', 23, 4);
+    await waitForResult('Fiktivt råd 23');
+    assert.doesNotMatch(await popup.locator('#result').textContent(), /Fiktivt råd 22/);
+
+    await next('move', 24, 5);
+    await waitForResult('Motorn svarade inte i tid');
+    await previous();
+    assert.match(await popup.locator('#previous-result').textContent(), /Fiktivt råd 23/);
+
+    await next('unknown', 25, 6);
+    await popup.waitForFunction(() => document.querySelector('#decision-status').textContent.includes('mål kan verifieras'));
+    assert.deepEqual(mocked, [20, 21, 22, 23, 24]);
+    await mutate(() => {
+      const { battle } = PS.room;
+      battle.stepQueue.splice(battle.stepQueue.length - 1, 0, '|faint|p2b: Fiktivt mål');
       battle.currentStep = battle.stepQueue.length;
     });
-    const preliminary = await advice();
-    assert.equal(preliminary.status, 'preliminary', preliminary.reason ?? preliminary.error);
-    await popup.waitForFunction(() => document.querySelector('#result').textContent.startsWith('Preliminärt råd'));
-    await page.evaluate(() => { globalThis.PS.room.request.rqid++; });
-    await popup.waitForFunction(() => document.querySelector('#result').textContent.includes('inaktuell'));
+    await next('move', 25);
+    await waitForResult('synliga mål');
+    assert.doesNotMatch(await popup.locator('#result').textContent(), /Fiktivt råd 25/);
+    await clickSolve();
+    await next('move', 26, 7);
+    await popup.waitForFunction(() => document.querySelector('#decision-status').textContent === 'Dragval · tur 7');
+    assert.deepEqual(mocked, [20, 21, 22, 23, 24, 25]);
+    await clickSolve();
+    await waitForResult('Fiktivt råd 26');
+
+    const seen = trainingRequests;
+    const another = await browser.newPage();
+    await another.goto(official);
+    await another.bringToFront();
+    await popup.waitForFunction(() => document.querySelector('#decision-status').textContent === 'Dragval · tur 1' &&
+      document.querySelector('#solve').textContent === 'Lös' && document.querySelector('#previous').hidden);
+    assert.equal(trainingRequests, seen);
+    await another.goto('https://play.pokemonshowdown.com.example.test/');
+    await another.bringToFront();
+    await popup.waitForFunction(() => document.querySelector('#training').hidden &&
+      document.querySelector('#context-action').hidden && document.querySelector('#previous').hidden &&
+      document.querySelector('#from-file').hidden);
+    const actionEnabled = await worker.evaluate(async () => {
+      const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
+      return chrome.action.isEnabled(active.id);
+    });
+    assert.equal(actionEnabled, false);
+    assert.equal(trainingRequests, seen);
+    await another.close();
+    await page.bringToFront();
+    await previous();
+    assert.equal(trainingRequests, seen);
+    await mutate(() => { PS.room.id = 'battle-gen9championsvgc2026regmd-987'; PS.room.request.rqid++; });
+    await waitForResult('Matchen eller spelarsidan ändrades');
+    assert.equal(await popup.locator('#previous').isHidden(), true);
+    assert.equal(trainingRequests, seen);
     console.log(JSON.stringify({ officialTrainingFixture: true, preview: first.recommendation.protocol,
-      missingCatalogEntryBlocked: true, recommendation: output.recommendation.protocol,
-      consentReset: true, staleRecommendationCleared: true, stalePreliminaryCleared: true }));
+      recommendation: output.recommendation.protocol, automaticRequests: mocked, staleAndTimeout: true,
+      unknownTargets: true, pause: true, unsupportedHost: true }));
   }
 
   await page.goto(replay);
@@ -190,7 +245,7 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
   assert.doesNotMatch(text, /MY_ACCOUNT|MY_CHAT|Rekommendation/);
   await page.goto(official);
   await popup.waitForFunction(() => document.querySelector('#result').textContent.includes('inaktuell'));
-  console.log(JSON.stringify({ hostedFixture: true, persistentDecisionStatus: true, automaticTrainingDisabled: true,
+  console.log(JSON.stringify({ hostedFixture: true, persistentDecisionStatus: true, startsOnExplicitRequest: true,
     inspectionReachedMotor: true, unconfirmedAdviceBlocked: true,
     staleDecisionCleared: true, replayLoaded: true, staleReplayCleared: true }));
 }

@@ -3,7 +3,8 @@
 export function readStandardClient(allowedCommands, official, statusOnly = false) {
   if (official ? location.origin !== official.origin :
     location.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(location.hostname)) return null;
-  const unavailable = reason => official || statusOnly ? { unavailable: reason } : null;
+  const unavailable = (reason, scope) => official || statusOnly
+    ? { unavailable: reason, ...(statusOnly ? scope : {}) } : null;
   const isBattle = room => /^battle-[a-z0-9-]+$/.test(room?.id ?? '');
   const modern = globalThis.PS?.room;
   const app = globalThis.app;
@@ -13,13 +14,16 @@ export function readStandardClient(allowedCommands, official, statusOnly = false
   const room = modern ?? classic;
   if (!isBattle(room)) return unavailable('room');
   const connected = modern ? globalThis.PS.connection?.connected === true : app?.socket?.readyState === 1;
-  if (!connected || (modern && room.connected !== true)) return unavailable('disconnected');
   if (official && !new RegExp('^battle-' + official.formatId + '-[0-9]+(?:-[a-z0-9]+pw)?$').test(room.id)) return unavailable('format');
-  if (room.battle?.ended) return unavailable('ended');
   const request = room.request;
   const side = modern ? room.side?.id : room.side;
+  const scope = ['p1', 'p2'].includes(side) ? { room: room.id, side } : undefined;
+  if (!connected || (modern && room.connected !== true)) return unavailable('disconnected', scope);
+  if (room.battle?.ended) return unavailable('ended', scope);
   if (!['p1', 'p2'].includes(side) || request?.side?.id !== side || request.wait ||
-      !Number.isSafeInteger(request.rqid) || request.rqid < 0 || !Array.isArray(request.side.pokemon)) return unavailable('request');
+      !Number.isSafeInteger(request.rqid) || request.rqid < 0 || !Array.isArray(request.side.pokemon)) {
+    return unavailable('request', request?.side?.id && request.side.id !== side ? undefined : scope);
+  }
 
   // A recommendation is a complete decision. Leave partially entered or
   // already submitted decisions to the standard client's controls.
@@ -27,17 +31,21 @@ export function readStandardClient(allowedCommands, official, statusOnly = false
   if (choices?.waiting || choices?.serializedChoice || choices?.current?.move ||
       choices?.choices?.some(choice => choice && choice !== 'pass') ||
       (!modern && (choices?.done > 0 || ['movetarget', 'switchposition', 'switch2'].includes(choices?.type)))) {
-    return unavailable('choice');
+    return unavailable('choice', scope);
   }
 
   const battle = room.battle;
   const queue = battle?.stepQueue;
-  if (!Array.isArray(queue) || !Number.isSafeInteger(battle.currentStep) || queue.length > 15_000) return unavailable('log');
-  if (battle.currentStep < queue.length) return unavailable('catchup');
+  if (!Array.isArray(queue) || !Number.isSafeInteger(battle.currentStep) || queue.length > 15_000) return unavailable('log', scope);
+  if (battle.currentStep < queue.length) return unavailable('catchup', scope);
+  const phase = request.teamPreview === true ? 'teampreview' :
+    request.forceSwitch?.includes(true) ? 'switch' : request.active?.length === 2 ? 'move' : null;
+  if (official && phase === 'move' && request.active.some(mon => mon && (
+    !Array.isArray(mon.moves) || !mon.moves.length || mon.moves.some(move => !move.disabled &&
+      !/^(?:adjacentAlly|adjacentAllyOrSelf|adjacentFoe|all|allAdjacent|allAdjacentFoes|allies|allySide|allyTeam|any|foeSide|normal|randomNormal|scripted|self)$/.test(move.target))
+  ))) return unavailable('targets', scope);
   if (statusOnly) {
-    const phase = request.teamPreview === true ? 'teampreview' :
-      request.forceSwitch?.includes(true) ? 'switch' : request.active?.length === 2 ? 'move' : null;
-    if (!phase) return unavailable('request');
+    if (!phase) return unavailable('request', scope);
     const turn = Number(queue.findLast(line => typeof line === 'string' && line.startsWith('|turn|'))?.slice(6) ?? 0);
     return { room: room.id, side, turn, requestId: request.rqid, phase };
   }

@@ -73,8 +73,14 @@ export async function activeDecisionStatus(tabs, scripting, hosted) {
 }
 
 export function decisionKey(status) {
-  if (!status || status.unavailable) return null;
+  if (!matchKey(status) || status.unavailable || !Number.isSafeInteger(status.requestId) ||
+      !Number.isSafeInteger(status.turn)) return null;
   return JSON.stringify([status.tabId, status.documentId, status.room, status.side, status.turn, status.requestId, status.phase]);
+}
+
+export function matchKey(status) {
+  if (!status?.documentId || !status.room || !status.side) return null;
+  return JSON.stringify([status.tabId, status.documentId, status.room, status.side]);
 }
 
 export async function activeStandardClient(tabs, scripting, hosted = false) {
@@ -100,6 +106,8 @@ export async function activeStandardClient(tabs, scripting, hosted = false) {
     const official = hosted ? officialClient : null;
     const [frame] = await scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN',
       func: readStandardClient, args: [publicCommands, official] });
+    const [after] = await tabs.query({ active: true, currentWindow: true });
+    if (after?.id !== tab.id || after.url !== tab.url) throw new Error('Showdown-fliken ändrades under analysen');
     const view = frame?.result;
     if (view?.unavailable) {
       const reasons = {
@@ -110,6 +118,7 @@ export async function activeStandardClient(tabs, scripting, hosted = false) {
         request: 'Showdown har ännu inget eget val för dig. Vänta tills lagval, drag eller byte visas.',
         choice: 'Du har börjat eller skickat ett val. Analysera innan första valet på nästa begäran.',
         catchup: 'Vänta tills matchanimationerna hunnit ikapp.',
+        targets: 'Väntar tills dragens mål kan verifieras.',
         log: 'Tillägget kunde inte läsa den synliga matchloggen.',
       };
       throw new Error(reasons[view.unavailable] ?? 'Inget öppet eget Showdown-val');

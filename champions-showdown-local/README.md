@@ -10,17 +10,19 @@ Tillägget visar rekommendationer från lokala Showdown-beslut och kan läsa off
 
 Skrivskyddad lägeskontroll är standard för officiella liveflikar. BSS Reg M-D är singlar och ingår inte. En offentlig replay saknar den egna beslutspunkt som krävs för lagliga dragförslag. [Replay-API](https://github.com/smogon/pokemon-showdown-client/blob/master/WEB-API.md#replays)
 
-Sidopanelen uppdaterar beslutsfasen från den aktiva fliken utan att anropa motorn. Råd och träningsbekräftelse gäller den aktuella beslutspunkten. Vid ny tur, begäran eller match behöver du begära råd igen. Sidopanelen kräver Chrome 116 eller senare.
+Sidopanelen kräver Chrome 116 eller senare. Tilläggsikonen är aktiv på de exakta värdarna `play.pokemonshowdown.com` och `replay.pokemonshowdown.com` över HTTPS samt på den lokala simulatorn över HTTP och loopback. Panelen läser ingen annan webbsida. [Chromes behörighet för aktiv flik](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab)
 
 `node test/standard-client-browser.cjs --hosted-fixture` provar den officiella adressen med en fiktiv match och replay i en isolerad Chromium-profil. Testkopian av tillägget får tillfällig testbehörighet för att efterlikna popupens `activeTab`-åtkomst. Det levererade tillägget har ingen permanent åtkomst till de officiella sidorna.
 
 ### Experimentellt träningsläge
 
-Använd läget för orankad VGC Reg M-D-träning med en införstådd motståndare. Popupen utgår från din bekräftelse. Smogon förbjuder direkt spelhjälp i sina turneringar. Verifieringen gäller en isolerad klientfixture. Ladder saknar verifiering. [Showdowns regler](https://pokemonshowdown.com/rules), [Smogons turneringsregler](https://www.smogon.com/forums/threads/tournament-rules-and-general-guidelines.3642760/)
+Använd läget för orankad VGC Reg M-D-träning med en införstådd motståndare. Ett klick på **Lös** startar rådgivningen för den aktiva matchen. Smogon förbjuder direkt spelhjälp i sina turneringar. Verifieringen gäller en isolerad klientfixture. [Showdowns regler](https://pokemonshowdown.com/rules), [Smogons turneringsregler](https://www.smogon.com/forums/threads/tournament-rules-and-general-guidelines.3642760/)
 
 1. Öppna Showdown Teambuilder och välj **Spara Teambuilder-lag** i popupen. Tillägget sparar sexmannalagen för Reg M-D-dubblar i webbläsarens lokala tilläggslagring. Importera igen efter ändringar i Teambuilder.
 2. Starta från `champions-showdown-local` med `bun run server.ts`. Popupen matchar lagets sex arter och ordning, och ber om val om flera sparade lag matchar. Bara det valda lagets set skickas till den lokala motorn vid analys. En lokal textfil via `--team` kan också användas.
-3. Ladda om tillägget. Öppna **Experimentellt träningsläge** på matchfliken, markera bekräftelsen och välj **Visa träningsråd** innan du påbörjar ditt val. Bekräftelsen gäller ett klick.
+3. Ladda om tillägget och klicka på **Lös** när ett verifierbart val är öppet. Därefter analyserar panelen varje ny komplett begäran i samma match automatiskt, även ett tvingat byte på samma tur. **Pausa** stoppar nya anrop. För ett nytt rum behöver du klicka på **Lös** igen.
+
+Det senaste lyckade rådet i matchen visas som inaktuellt medan ett val påbörjas, nästa beslut läses in eller motorn räknar. En begäran skickas högst en gång i samma matchsession. Efter timeout väntar panelen på nästa beslut. Vid flikbyte ligger rådgivningen vilande och återupptas först i samma verifierade match. Alla drag väljs av spelaren i Showdown.
 
 Motståndarhypoteserna använder kompletta set för den synliga laguppställningen. Den medföljande katalogen har begränsad arttäckning och dess set är modellantaganden. Lägg till `--opponents sökväg.json` för att använda en lokal Reg M-D-katalog från `champions-coach`s `import:sets`. Katalogens set kombineras till lagliga lag och modellen kontrollerar dem mot observerat spel. Katalogvikter för enskilda set ger inga observerade lagfrekvenser. En explicit rumsbunden `--model` fungerar för förberedda prov.
 

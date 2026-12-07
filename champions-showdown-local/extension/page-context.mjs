@@ -6,6 +6,7 @@ const id = value => value.toLowerCase().replace(/[^a-z0-9]/g, '');
 export function tabContext(raw) {
   if (!raw) return 'file';
   const url = new URL(raw);
+  if (url.protocol === 'chrome-extension:') return 'file';
   if (url.origin === 'https://replay.pokemonshowdown.com') return 'replay';
   if (url.origin === officialPlayOrigin) return 'official';
   if (url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname)) {
@@ -13,7 +14,7 @@ export function tabContext(raw) {
     if (url.origin === origin && url.pathname === '/battle-coach') return 'room';
     return 'standard';
   }
-  return 'file';
+  return 'unsupported';
 }
 
 // Serialized into the selected Showdown tab. Read the client's teams only after

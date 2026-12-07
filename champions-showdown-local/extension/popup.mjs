@@ -1,3 +1,4 @@
+import { trainingSession } from './training-session.mjs';
 import { publicProtocol } from './protocol.mjs';
 import { activeCapture, activeDecisionStatus, activeStandardClient, decisionKey, requestAdvice, requestInspection,
   requestTrainingAdvice } from './transport.mjs';
@@ -6,7 +7,8 @@ import { activeContext, matchSavedTeam, saveTeambuilder, savedTeams } from './pa
 
 const result = document.querySelector('#result');
 const statusLine = document.querySelector('#decision-status');
-const consent = document.querySelector('#training-consent');
+const solve = document.querySelector('#solve');
+const history = document.querySelector('#previous');
 const { id: windowId } = await chrome.windows.getCurrent();
 const tabs = {
   query: () => chrome.tabs.query({ active: true, windowId }),
@@ -15,37 +17,42 @@ const tabs = {
 const phases = { teampreview: 'Lagval', move: 'Dragval', switch: 'Tvingat byte' };
 let generation = 0;
 let stopWatching;
-let consentBinding;
-let consentKey;
-let displayedDecisionKey;
+let displayedStatus;
 let activeKind;
 let activeTabId;
 let markerInFlight = false;
+const training = trainingSession({
+  read: () => activeStandardClient(tabs, chrome.scripting, true),
+  requestAdvice: async ({ input, verify }, team, signal, authorize) => {
+    const saved = matchSavedTeam(await savedTeams(chrome.storage.local), input, team);
+    await verify();
+    if (!authorize()) return null;
+    return requestTrainingAdvice(input, true, (url, options) => fetch(url, { ...options, signal }), saved);
+  },
+  write: report => result.textContent = typeof report === 'string' ? report : reportText(report),
+  render: ({ running, previous }) => {
+    solve.textContent = running ? 'Pausa' : 'Lös';
+    solve.disabled = !running && !decisionKey(displayedStatus);
+    history.hidden = !previous;
+    document.querySelector('#previous-title').textContent = previous ?
+      'Föregående råd · tur ' + previous.turn + ' · ' + phases[previous.phase] + ' · inaktuellt' : '';
+    document.querySelector('#previous-result').textContent = previous?.advice ?? '';
+  },
+});
 
-function resetConsent() {
-  consent.checked = false;
-  consentBinding = undefined;
-  consentKey = undefined;
-}
-
-function invalidate() {
+function invalidate(suspend = false) {
   if (result.textContent) result.textContent = 'Beslutspunkten är inaktuell eller stängd.';
   ++generation;
-  displayedDecisionKey = undefined;
+  displayedStatus = undefined;
   if (!statusLine.hidden) statusLine.textContent = 'Kontrollerar aktuellt val.';
-  resetConsent();
+  if (suspend) training.suspend();
+  else training.clear();
   stopWatching?.();
 }
 
-async function show(operation) {
-  stopWatching?.();
-  const token = ++generation;
-  result.textContent = 'Analyserar lokalt…';
-  try {
-    const report = await operation(token);
-    if (token !== generation) return;
-    const recommendation = report.recommendation;
-    result.textContent = recommendation ? [
+function reportText(report) {
+  const recommendation = report.recommendation;
+  return recommendation ? [
       (report.status === 'preliminary' ? 'Preliminärt råd  ' : 'Rekommendation  ') + (recommendation.label ?? recommendation.protocol),
       recommendation.leads ? 'Leads  ' + recommendation.leads.join(' + ') : '',
       recommendation.reserves ? 'Reserver  ' + recommendation.reserves.join(' + ') : '',
@@ -65,7 +72,17 @@ async function show(operation) {
       report.modelBasis === 'observed-continuation' ? 'Bygger på den offentliga matchloggen. Motståndarens set och reserver är hypoteser.' : '',
       report.coverage?.scope === 'shortlisted-move-pairs'
         ? 'Upp till ' + report.coverage.maxPairsPerSide + ' föreslagna dragpar per sida.' : '',
-    ].filter(Boolean).join('\n') : report.reason;
+  ].filter(Boolean).join('\n') : report.reason ?? 'Inget råd kunde verifieras.';
+}
+
+async function show(operation) {
+  stopWatching?.();
+  training.pause();
+  const token = ++generation;
+  result.textContent = 'Analyserar lokalt.';
+  try {
+    const report = await operation(token);
+    if (token === generation) result.textContent = reportText(report);
   } catch (error) {
     if (token === generation) result.textContent = error.message;
   }
@@ -146,13 +163,15 @@ async function updateContext() {
   if (stamp !== contextGeneration) return;
   activeKind = kind;
   activeTabId = tab?.id;
-  statusLine.hidden = Boolean(tab?.url);
+  statusLine.hidden = Boolean(tab?.url) && kind !== 'unsupported';
   statusLine.textContent = tab?.url ? '' : 'Klicka på tilläggsikonen i den här fliken för att ge coachen åtkomst.';
+  if (kind === 'unsupported') statusLine.textContent = 'Välj en Showdown-flik, en replay eller den lokala simulatorn.';
   const action = actions[kind];
   primary.hidden = !action;
   primary.textContent = action?.[0] ?? '';
   primary.onclick = action?.[1] ?? null;
-  document.querySelector('#from-file').hidden = kind !== 'file';
+  document.querySelector('#from-file').hidden = !tab?.url ||
+    !(['saved', 'room', 'standard', 'replay'].includes(kind) || tab.url.startsWith(chrome.runtime.getURL('')));
   document.querySelector('#training').hidden = kind !== 'official';
   document.querySelector('#team-choice').hidden = stored.length < 2;
   const selected = teams.value;
@@ -169,18 +188,20 @@ async function updateDecisionStatus() {
     const status = await activeDecisionStatus(tabs, chrome.scripting, activeKind === 'official').catch(() => null);
     if (stamp !== contextGeneration) return;
     const key = decisionKey(status);
-    displayedDecisionKey = key;
-    if (consentKey && consentKey !== key) resetConsent();
+    displayedStatus = status;
     const explanation = {
       choice: 'Val påbörjat eller skickat. Väntar på nästa beslut.',
       catchup: 'Väntar på att matchanimationen hinner ikapp.',
       ended: 'Matchen är avslutad.',
       disconnected: 'Showdown är frånkopplat.',
       format: 'Välj ett matchrum för Champions Reg M-D-dubblar.',
+      targets: 'Väntar tills dragens mål kan verifieras.',
     };
     statusLine.hidden = false;
     statusLine.textContent = key ? phases[status.phase] + ' · tur ' + status.turn : explanation[status?.unavailable] ??
       'Väntar på ett eget val i den aktiva matchfliken.';
+    if (!training.running) solve.disabled = !key || activeKind !== 'official';
+    if (activeKind === 'official') await training.observe(status, statusLine.textContent);
   } finally {
     markerInFlight = false;
   }
@@ -188,60 +209,44 @@ async function updateDecisionStatus() {
 
 chrome.tabs.onActivated.addListener(info => {
   if (info.windowId !== windowId) return;
-  invalidate();
+  invalidate(true);
   void updateContext();
 });
 chrome.tabs.onUpdated.addListener((tabId, changes) => {
-  if (tabId !== activeTabId || (!changes.url && !changes.status)) return;
-  if (changes.url || changes.status === 'loading') invalidate();
+  if (!changes.url && !changes.status) return;
+  const navigating = changes.url || changes.status === 'loading';
+  if (tabId !== activeTabId) {
+    if (navigating && training.owns(tabId)) training.clear();
+    return;
+  }
+  if (navigating) invalidate(!training.owns(tabId));
   void updateContext();
+});
+chrome.tabs.onRemoved.addListener(tabId => {
+  if (training.owns(tabId)) training.clear();
 });
 chrome.runtime.onMessage.addListener(message => {
   if (message?.type === 'coach-access-granted' && message.windowId === windowId) void updateContext();
 });
-const statusTimer = setInterval(updateDecisionStatus, 750);
+const statusTimer = setInterval(updateDecisionStatus, 300);
 void updateContext();
 
-consent.addEventListener('change', () => {
-  if (!consent.checked) {
-    resetConsent();
+solve.addEventListener('click', async () => {
+  if (training.running) {
+    training.pause('Rådgivningen är pausad.');
     return;
   }
-  const visibleDecision = displayedDecisionKey;
-  if (!visibleDecision) {
-    resetConsent();
-    return;
-  }
-  const pending = activeDecisionStatus(tabs, chrome.scripting, true)
-    .then(status => decisionKey(status) === visibleDecision ? visibleDecision : null).catch(() => null);
-  consentBinding = pending;
-  pending.then(key => {
-    if (consentBinding !== pending) return;
-    if (key) consentKey = key;
-    else resetConsent();
-  });
-});
-
-document.querySelector('#official-training').addEventListener('submit', event => {
-  event.preventDefault();
-  const accepted = consent.checked ? consentBinding : undefined;
-  resetConsent();
-  show(async token => {
-    const confirmedFor = await accepted;
-    if (!confirmedFor) throw new Error('Bekräfta träning med införstådd motståndare när ditt val är öppet.');
-    const { input, key, verify } = await activeStandardClient(tabs, chrome.scripting, true);
-    if (token !== generation) return {};
-    if (key !== confirmedFor) throw new Error('Beslutet ändrades. Bekräfta träningsläget för det nya valet.');
-    watch(token, verify);
-    const saved = matchSavedTeam(await savedTeams(chrome.storage.local), input, teams.value);
-    if (token !== generation) return {};
-    await verify();
-    const report = await requestTrainingAdvice(input, true, fetch, saved);
-    await verify();
-    return report;
-  });
+  const shown = decisionKey(displayedStatus);
+  if (!shown || activeKind !== 'official') return;
+  const stamp = contextGeneration;
+  const status = await activeDecisionStatus(tabs, chrome.scripting, true).catch(() => null);
+  if (stamp !== contextGeneration || decisionKey(status) !== shown || training.running) return;
+  stopWatching?.();
+  ++generation;
+  training.start(status, teams.value);
 });
 addEventListener('pagehide', () => {
+  training.clear();
   stopWatching?.();
   clearInterval(statusTimer);
 });
