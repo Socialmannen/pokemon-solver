@@ -37,6 +37,17 @@ test('a replay without an own request can be read but cannot generate an unverif
   expect(report.phase).toBe('teampreview');
 });
 
+test('the experimental shortlist still returns a simulator-verified legal drag pair', () => {
+  const model = models[1]!;
+  const { observation, expected } = frames[1]!;
+  const decision = recommend(model, observation, expected, undefined, { reconstructionMs: 4_000,
+    allowPartialReconstruction: false, damageShortlist: true });
+  expect(decision.status).toBe('complete');
+  const oracle = modelBattle(model, model.hypotheses[0]!);
+  expect(oracle.p1.choose(decision.recommendation!.protocol!)).toBe(true);
+  expect(oracle.p1.isChoiceDone()).toBe(true);
+}, 30_000);
+
 test('wrong tab, request side, request id and future data are isolated', () => {
   const { observation, expected } = frames[1]!;
   expect(() => readObservation(observation, { ...expected, tab: 'capture-b' })).toThrow('Fel flik');

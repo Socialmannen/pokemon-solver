@@ -8,6 +8,7 @@ import { TeamValidator } from '../champions-coach/node_modules/pokemon-showdown/
 import { format, ownRequest, publicProtocol, readObservation, version } from './extension/protocol.mjs';
 import { continueFromObservation, openingPrefix, type ReconstructionDiagnostics } from './observed-turns';
 import { wastesFakeOutOnGhost } from './move-targets';
+import { damageShortlist } from './damage-shortlist';
 
 export const formatid = 'gen9championsvgc2026regmd';
 export const revision = '7aa073fb2e466ad984fa24619312f87e42543a46';
@@ -151,7 +152,7 @@ function openingBattles(side: Side, own: Set[], opponent: Set[], observation: Ob
 }
 
 export function recommend(model: Model, raw: unknown, context: Parameters<typeof readObservation>[1], checkpoint?: ObservationCheckpoint,
-  options?: { reconstructionMs: number; allowPartialReconstruction: boolean }) {
+  options?: { reconstructionMs: number; allowPartialReconstruction: boolean; damageShortlist?: boolean }) {
   const started = performance.now();
   if (model.version !== version || model.revision !== revision || model.provenance !== 'model-hypotheses' ||
       sides.every(side => model.side !== side) || !Array.isArray(model.own) || model.own.length !== 6 ||
@@ -258,6 +259,7 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
   }
   // Preserve samples in every compatible scenario as the number of possible benches grows.
   const maxPairs = observedModel ? Math.max(2, Math.min(6, Math.floor(Math.sqrt(200 / compatible.length)))) : 12;
+  const searchStarted = performance.now();
   const ownLegal = observedModel && phase === 'move' ? compatible.map(({ battle }) =>
     new Set(enumerateChoices(battle, model.side, true).map(choice => choice.protocol))) : [];
   const shortlist = (battle: Battle, side: Side) => {
@@ -268,7 +270,10 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
     .sort((a, b) => (a.policyPenalty ?? 0) - (b.policyPenalty ?? 0) || b.weight - a.weight || a.protocol.localeCompare(b.protocol));
     if (side !== model.side) return legal.slice(0, maxPairs);
     const useful = legal.filter(choice => !compatible.every(candidate => wastesFakeOutOnGhost(candidate.battle, side, choice.protocol)));
-    return (useful.length ? useful : legal).slice(0, maxPairs);
+    const eligible = useful.length ? useful : legal;
+    if (!options?.damageShortlist) return eligible.slice(0, maxPairs);
+    return damageShortlist(eligible, maxPairs, side, compatible.map(({ battle, hypothesis }) =>
+      ({ battle, weight: hypothesis.weight })), performance.now() + 120);
   };
   const scenarios = compatible.map(({ hypothesis, battle }) => ({ setId: hypothesis.id, battle: battle.toJSON(),
     opponentChoices: phase === 'move' ? shortlist(battle, other(model.side)) : undefined }));
@@ -285,7 +290,9 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
     return sum + enumerateReplacements(battle, model.side).length * replies;
   }, 0);
   const search = searchOneTurn({ player: model.side, scenarios, ownChoices, expectedFormat: formatid, allowReserves: true,
-    maxDepth: 1, minSamples: 2, nodeBudget: Math.max(24, branchCount * 5), timeMs: 8_000, seed: 116 }, weights, evaluatePosition);
+    maxDepth: 1, minSamples: 2, nodeBudget: Math.max(24, branchCount * 5),
+    timeMs: options?.damageShortlist ? Math.max(1, 8_000 - (performance.now() - searchStarted)) : 8_000, seed: 116 },
+    weights, evaluatePosition);
   const best = search.minimumSamplesComplete ? rankCandidates(search.rows).robust[0] : null;
   if (!best?.protocol) return { status: 'incomplete', reason: 'Sökbudgeten räckte inte till motdragen i kortlistan', cutoff };
   if (observedModel && phase === 'switch' && compatible.some(({ battle }) =>

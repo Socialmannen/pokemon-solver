@@ -147,6 +147,52 @@ bun run league.ts --local-autoplay --pairs 16 --seed 6625 --log runs/league-repr
 
 Flaggan aktiverar endast en isolerad simulering i Bun. Ligan har ingen browser- eller nätverkskoppling. Den byter sida i varje par med gemensamma lag och matchfrö, och använder egna policyfrön. Kandidaten använder viktad lottning med exponent 2,4 och möter fasta lokala referenser med exponent 1 och 4,8. Det här mäter de lokala botpolicyerna på testlagen. Rapporten redovisar vinster, förluster, oavgjorda, avbrutna matcher, ett parbaserat osäkerhetsintervall och en lokal ratingskillnad. Den senare beräknas som `400 × log10(p / (1 − p))` mot respektive referens och beskriver enbart testmiljön.
 
+## Experimentell kortlista efter KO-chans
+
+Standardservern använder den ordinarie kortlistan. Experimentet kan köras från
+`champions-showdown-local` med en redan byggd simulator.
+
+```powershell
+bun test test/damage-shortlist.test.ts
+bun run test/benchmark-damage-shortlist.ts
+```
+
+Provet använder Showdowns pinnade Champions-mekanik. För stödda enkla attacker
+mäts de 16 skaderullningarna med respektive utan crit. Sannolikheten att slå ut
+målet rapporteras både vid träff och med miss inräknad. Det gäller om attacken
+når det nuvarande målet med det modellerade fältet och setet. För
+kortlistan viktas sannolikheten över hela setscenarier. Den är beroende av
+scenariovikterna och säger inget direkt om matchens vinstchans.
+
+Smogons [Champions-kalkylator](https://github.com/smogon/damage-calc/blob/master/calc/src/mechanics/champions.ts)
+beräknar också skaderullar. Experimentet använder den redan återställda
+Showdown-staten för att få effekt av stats, föremål och fält utan att
+översätta till en andra motor. Det hoppar över mekanik utanför det verifierade
+urvalet, bland annat attacker mot flera mål, ofullständigt stödda föremål
+och förmågor, samt ändringar under själva turen. Protect och andra
+statusdrag får varsin plats när sådana alternativ finns. Showdown simulerar
+hela dragpar mot samma motdragslista med ordinarie slump. Kortlistan kan
+använda upp till cirka 120 ms av sökbudgeten på åtta sekunder.
+
+Benchmarken använder fyra fiktiva lägen och två kompletta setscenarier per
+läge. Referensen använder en annan RNG-seed och fler prov per gren över
+unionen av de båda kortlistorna och samma motdrag. Därmed mäter provet
+heuristiskt poängtapp inom de provade alternativen. Tiden inkluderar
+kortlistan i experimentet och turens simulering, med matchrekonstruktionen
+utanför mätningen.
+
+| Fiktivt läge | Standard (ms) | Experiment (ms) | Standardens poängtapp | Experimentets poängtapp |
+| --- | ---: | ---: | ---: | ---: |
+| Full HP | 1 593 | 1 323 | 0 | 0 |
+| Skadade mål i regn | 744 | 850 | 0 | 6,282 |
+| Assault Vest | 862 | 870 | 0 | 0,353 |
+| Choice Band | 856 | 934 | 0 | 0 |
+
+Referensen hann med 38–48 prov per gren och de korta körningarna med 3–4.
+Båda kortlistorna höll tidsbudgeten i varje läge. Experimentet ändrade
+rådet i två lägen och båda ändringarna gav ett sämre referensvärde.
+Därför är experimentet avstängt i servern.
+
 ## Verifiering och källor
 
 Testerna använder en isolerad Showdown-simulator och mockade Chromium-flikar för att testa sid-, flik- och turbindning. HTTP-testet startar och stänger en riktig lokal server. Tilläggsskripten byggs även med Bun för webbläsarmålet. Ett separat test med headless Chrome, en nyskapad tillfällig profil och DevTools via pipe stannade vid starten. Windows rapporterade att Crashpads namngivna pipe stängdes, och Chrome svarade aldrig på det första DevTools-anropet. Körning av popupen i Chromium återstår. Ingen befintlig profil användes under testet.
