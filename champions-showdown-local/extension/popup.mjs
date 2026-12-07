@@ -39,16 +39,20 @@ function showOwnTeam(input) {
 
 const training = trainingSession({
   read: () => activeStandardClient(tabs, chrome.scripting, true),
-  requestAdvice: async (capture, team, signal, authorize) => {
+  requestAdvice: async (capture, team, signal, authorize, updates) => {
     const { input, verify } = capture;
     const site = team ? [] : await activeBattleTeams(tabs, chrome.scripting, capture).catch(() => []);
     const saved = site.length ? undefined : matchSavedTeam(await savedTeams(chrome.storage.local), input, team);
     await verify();
     if (!authorize()) return null;
     showOwnTeam(input);
-    return requestTrainingAdvice(input, true, (url, options) => fetch(url, { ...options, signal }), saved, site);
+    return requestTrainingAdvice(input, true, (url, options) => fetch(url, { ...options, signal }), saved, site, updates);
   },
-  write: report => result.textContent = typeof report === 'string' ? report : reportText(report),
+  write: (report, textOnly = false) => {
+    const text = typeof report === 'string' ? report : reportText(report);
+    if (!textOnly) result.textContent = text;
+    return text;
+  },
   render: ({ running, previous }) => {
     solve.textContent = running ? 'Pausa' : 'Lös';
     solve.disabled = !running && !decisionKey(displayedStatus);
@@ -88,12 +92,16 @@ function reportText(report) {
       report.hypothesisSource === 'local-set-catalog' ? 'Motståndarens set bygger på den lokala katalogen. Lagkombinationerna är hypoteser.' : '',
       report.hypothesisSource === 'open-team-sheet' ? 'Motståndarens öppna lagblad används. Statspoängen är antaganden.' : '',
       report.hypothesisSource === 'damage-adjusted' ? 'Skadan stämde med alternativa antaganden om motståndarens set.' : '',
-      report.reconstructionPartial ? 'Tidsgränsen nåddes. Rådet använder de scenarier som hann verifieras.' : '',
+      report.reconstructionPartial ? 'Rådet bygger på en del av de kompatibla scenarierna.' : '',
+      report.analysisOngoing ? 'Analysen fortsätter i bakgrunden.' : '',
       report.modelBasis === 'observed-opening' ? 'Tur ett utifrån synlig öppning. Motståndarens set och reserver är hypoteser.' : '',
       report.modelBasis === 'observed-continuation' ? 'Bygger på den offentliga matchloggen. Motståndarens set och reserver är hypoteser.' : '',
       report.coverage?.scope === 'shortlisted-move-pairs'
         ? 'Upp till ' + report.coverage.maxPairsPerSide + ' föreslagna dragpar per sida.' : '',
-  ].filter(Boolean).join('\n') : report.reason ?? 'Inget råd kunde verifieras.';
+  ].filter(Boolean).join('\n') : [
+    report.reason ?? 'Inget råd kunde verifieras.',
+    report.analysisOngoing ? 'Analysen fortsätter i bakgrunden.' : '',
+  ].filter(Boolean).join('\n');
 }
 
 async function show(operation) {

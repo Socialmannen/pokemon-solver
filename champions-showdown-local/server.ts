@@ -6,6 +6,7 @@ import { preliminaryMoves } from './preliminary';
 import { flagValue, resolveServerArgs } from './server-settings';
 import { damageHypotheses } from './damage-hypotheses';
 import { logDecision } from './decision-log';
+import { backgroundTraining } from './training-stream';
 
 const hostname = '127.0.0.1';
 const args = await resolveServerArgs(Bun.argv.slice(2));
@@ -114,6 +115,12 @@ const server = Bun.serve({ hostname, port, maxRequestBodySize: 2 * 1024 * 1024, 
           : 'Inget lag på Showdown matchar din begäran exakt. Spara ditt lag från Showdown Teambuilder i tillägget eller starta motorn med --team team.txt.' }, 409);
       }
       const selectedKey = importedTeam ?? (site && site !== 'ambiguous' ? site.packed : undefined);
+      const logGap = (status: string, event?: { kind: string; turn: number }) => {
+        logDecision(state.source.room, {
+          event: event?.kind ?? 'reconstruction', turn: event?.turn ?? state.cutoff.turn, phase: state.request!.mode,
+          reason: event ? 'unsupported-event' : status === 'incomplete' ? 'simulation-budget' : 'simulation-unmatched',
+        });
+      };
       if (!model && catalog) {
         const preview = state.events.filter(line => line.startsWith('|poke|')).join('\n') + '\n' + (state.opponentSheet ?? '');
         if (currentTrainingModel?.source.room !== state.source.room || currentTrainingModel.side !== state.side ||
@@ -131,6 +138,17 @@ const server = Bun.serve({ hostname, port, maxRequestBodySize: 2 * 1024 * 1024, 
           currentTeam = selectedKey;
           adaptedTrainingModel = undefined;
         }
+      }
+      if (request.headers.get('Accept') === 'application/x-ndjson') {
+        const source = {
+          ...(site && site !== 'ambiguous' ? { ownTeamSource: 'showdown-teambuilder' } : {}),
+          hypothesisSource: model ? 'configured-model' : state.opponentSheet ? 'open-team-sheet' :
+            catalogPath ? 'local-set-catalog' : 'bundled-assumptions',
+        };
+        return backgroundTraining({ model: model ?? adaptedTrainingModel ?? currentTrainingModel!,
+          observation: body.observation, expected: body.expected, adjustDamage: !model }, source, request.signal, report => {
+          if (report.status !== 'complete') logGap(report.status, 'unknownEvent' in report ? report.unknownEvent : undefined);
+        });
       }
       const analyze = (candidate: Model, adapt = false) => {
         try {
@@ -156,10 +174,7 @@ const server = Bun.serve({ hostname, port, maxRequestBodySize: 2 * 1024 * 1024, 
       const fallbackTeam = model?.own ?? selectedTeam;
       if (result.status === 'unmatched' || result.status === 'incomplete') {
         const event = 'unknownEvent' in result ? result.unknownEvent : undefined;
-        logDecision(state.source.room, {
-          event: event?.kind ?? 'reconstruction', turn: event?.turn ?? state.cutoff.turn, phase: state.request.mode,
-          reason: event ? 'unsupported-event' : result.status === 'incomplete' ? 'simulation-budget' : 'simulation-unmatched',
-        });
+        logGap(result.status, event);
         const preliminary = fallbackTeam && preliminaryMoves(fallbackTeam, state, result.reason);
         if (preliminary) return reply({ ...preliminary, unknownEvent: event });
       }

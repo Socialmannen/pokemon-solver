@@ -95,15 +95,22 @@ function historicalChoices(battle: Battle, side: Side, evidence: Extract<ReturnT
 
 export type ReconstructionDiagnostics = { prefix: number; unsupported: number; choices: number; outcomes: number;
   unknownEvent?: { kind: string; turn: number };
-  outcomeMismatch?: { kind: string; turn: number; offset: number } };
+  outcomeMismatch?: { kind: string; turn: number; offset: number };
+  limited?: boolean };
 
-export function continueFromObservation(battle: Battle, events: string[], deadline: number, diagnostics?: ReconstructionDiagnostics) {
+export function continueFromObservation(battle: Battle, events: string[], deadline: number, diagnostics?: ReconstructionDiagnostics,
+  keepProgress = false) {
   const initial = visible(battle);
   if (!matchesPrefix(events, initial)) {
     if (diagnostics) diagnostics.prefix++;
     return [];
   }
   const pending = new Map([[initial.length, new Map([['initial', battle]])]]);
+  const timedOut = () => {
+    if (!keepProgress) return null;
+    if (diagnostics) diagnostics.limited = true;
+    return [...(pending.get(events.length)?.values() ?? [])];
+  };
   while (pending.size) {
     const offset = Math.min(...pending.keys());
     const states = pending.get(offset)!;
@@ -164,14 +171,18 @@ export function continueFromObservation(battle: Battle, events: string[], deadli
           const { prng: _rng, log: _log, inputLog: _inputs, ...stateData } = copy.toJSON();
           const key = JSON.stringify(stateData);
           const branch = pending.get(projected.length) ?? new Map<string, Battle>();
-          if (!branch.has(key)) branch.set(key, copy);
+          if (!branch.has(key)) {
+            if (keepProgress && branch.size >= 12) {
+              if (diagnostics) diagnostics.limited = true;
+            } else branch.set(key, copy);
+          }
           pending.set(projected.length, branch);
           return branch.size > 12 ? Infinity : matched;
         };
         const [first, second] = evidence.sweepHits.map(hit => offset + hit);
         const seeds: { seed: number; matched: number }[] = [];
         for (let sample = 0; sample < evidence.samples; sample++) {
-          if (performance.now() >= deadline) return null;
+          if (performance.now() >= deadline) return timedOut();
           const trial = run(sample);
           if (!trial) continue;
           const matched = collect(trial);
@@ -185,7 +196,7 @@ export function continueFromObservation(battle: Battle, events: string[], deadli
         if (seed === undefined) continue;
         let secondRolls = 0;
         for (let roll = 0; roll < 16; roll++) {
-          if (performance.now() >= deadline) return null;
+          if (performance.now() >= deadline) return timedOut();
           const trial = run(seed, [roll]);
           if (!trial) continue;
           const matched = collect(trial);
@@ -194,7 +205,7 @@ export function continueFromObservation(battle: Battle, events: string[], deadli
           // A weak hit or a KO can share one public HP value across many
           // first rolls. Bound second-hit retries per choice pair.
           for (let next = 0; next < 16 && secondRolls < 64; next++, secondRolls++) {
-            if (performance.now() >= deadline) return null;
+            if (performance.now() >= deadline) return timedOut();
             const two = run(seed, [roll, next]);
             if (two && collect(two) === Infinity) return null;
           }

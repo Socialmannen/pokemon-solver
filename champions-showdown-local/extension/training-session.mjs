@@ -46,34 +46,44 @@ export function trainingSession({ read, requestAdvice, write, render }) {
     const pending = new AbortController();
     state.pending = pending;
     const current = () => session === state && state.running && state.pending === pending && state.key === key;
-    const timeout = setTimeout(() => pending.abort(), trainingTimeoutMs);
+    let timeout;
+    const activity = () => {
+      clearTimeout(timeout);
+      timeout = setTimeout(() => pending.abort(), trainingTimeoutMs);
+    };
+    activity();
     write('Analyserar lokalt.');
     update();
     try {
       const capture = await read();
       if (!current() || capture.key !== key || pending.signal.aborted) return;
+      const present = async (report, analysisOngoing) => {
+        if (!current() || !report) return;
+        if (pending.signal.aborted) throw new Error('Tidsgräns');
+        await capture.verify();
+        if (!current()) return;
+        if (pending.signal.aborted) throw new Error('Tidsgräns');
+        if (report.cutoff?.requestId !== marker.requestId || report.cutoff?.turn !== marker.turn ||
+          report.recommendation && (report.phase !== marker.phase || !knownTargets(report.recommendation.protocol, capture.input))) {
+          throw new Error('Rådet matchar inte det aktuella valet och dess synliga mål.');
+        }
+        write({ ...report, analysisOngoing });
+        if (report.recommendation) {
+          const advice = write({ ...report, analysisOngoing: false }, true);
+          state.last = state.current = { advice, verify: capture.verify, turn: marker.turn, phase: marker.phase };
+          update();
+        }
+      };
       const report = await requestAdvice(capture, state.team, pending.signal, () => {
         if (!current() || pending.signal.aborted) return false;
         state.sentThrough = marker.requestId;
         return true;
-      });
-      if (!current()) return;
-      if (pending.signal.aborted) throw new Error('Tidsgräns');
-      if (!report) return;
-      await capture.verify();
-      if (!current()) return;
-      if (pending.signal.aborted) throw new Error('Tidsgräns');
-      if (report.cutoff?.requestId !== marker.requestId || report.cutoff?.turn !== marker.turn ||
-          report.recommendation && (report.phase !== marker.phase || !knownTargets(report.recommendation.protocol, capture.input))) {
-        throw new Error('Rådet matchar inte det aktuella valet och dess synliga mål.');
-      }
-      const advice = write(report);
-      if (report.recommendation) {
-        state.last = state.current = { advice, verify: capture.verify, turn: marker.turn, phase: marker.phase };
-      }
+      }, { activity, progress: advice => present(advice, true) });
+      await present(report, false);
     } catch (error) {
       if (current()) {
-        write(pending.signal.aborted ? 'Motorn svarade inte i tid. Väntar på nästa beslut.' : error.message);
+        const message = pending.signal.aborted ? 'Motorn svarade inte i tid. Väntar på nästa beslut.' : error.message;
+        write(state.current ? state.current.advice + '\n' + message : message);
         state.blocked = key;
       }
     } finally {
@@ -123,7 +133,7 @@ export function trainingSession({ read, requestAdvice, write, render }) {
       write(key ? 'Nytt beslut.' : message);
       update();
     }
-    if (!key || state.pending) return;
+    if (!key) return;
     if (state.current) {
       try {
         await state.current.verify();
@@ -136,6 +146,7 @@ export function trainingSession({ read, requestAdvice, write, render }) {
       }
       return;
     }
+    if (state.pending) return;
     if (marker.requestId > state.sentThrough && state.blocked !== key) void solve(state, marker, key);
   }
 

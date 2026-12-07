@@ -29,14 +29,14 @@ export function requestInspection(input, fetcher = fetch) {
   return postObservation('/inspect', input, fetcher);
 }
 
-export async function requestTrainingAdvice(input, confirmed, fetcher = fetch, savedTeam, siteTeams) {
+export async function requestTrainingAdvice(input, confirmed, fetcher = fetch, savedTeam, siteTeams, updates) {
   if (confirmed !== true || input?.source?.capture !== officialCapture) {
     throw new Error('Bekräfta träning med införstådd motståndare från en officiell matchflik.');
   }
-  return postObservation('/training', input, fetcher, true, savedTeam, siteTeams);
+  return postObservation('/training', input, fetcher, true, savedTeam, siteTeams, updates);
 }
 
-async function postObservation(path, input, fetcher, trainingConfirmed, savedTeam, siteTeams) {
+async function postObservation(path, input, fetcher, trainingConfirmed, savedTeam, siteTeams, updates) {
   const expected = { room: input?.source?.room, tab: input?.source?.tab, capture: input?.source?.capture,
     side: input?.side, turn: input?.cutoff?.turn, through: input?.cutoff?.through, requestId: input?.own?.requestId };
   const observation = wireObservation(input, expected);
@@ -44,7 +44,8 @@ async function postObservation(path, input, fetcher, trainingConfirmed, savedTea
   let response;
   try {
     response = await fetcher(origin + path, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'omit', redirect: 'error', body,
+      method: 'POST', headers: { 'Content-Type': 'application/json',
+        ...(updates ? { Accept: 'application/x-ndjson' } : {}) }, credentials: 'omit', redirect: 'error', body,
     });
   } catch (cause) {
     const commands = {
@@ -54,9 +55,40 @@ async function postObservation(path, input, fetcher, trainingConfirmed, savedTea
     };
     throw new Error(`Ingen kontakt med den lokala motorn på ${origin}. Kontrollera att den körs i champions-showdown-local med ${commands[path]}.`, { cause });
   }
+  if (response.ok && updates && response.headers.get('Content-Type')?.startsWith('application/x-ndjson')) {
+    return readTrainingUpdates(response, updates);
+  }
   const result = await response.json();
   if (!response.ok) throw new Error(result.error ?? 'Lokal analys misslyckades');
   return result;
+}
+
+async function readTrainingUpdates(response, { activity, progress }) {
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  let finalReport;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        if (finalReport) return finalReport;
+        throw new Error('Analysströmmen avslutades före slutsvaret.');
+      }
+      buffer += value;
+      let end;
+      while ((end = buffer.indexOf('\n')) >= 0) {
+        const event = JSON.parse(buffer.slice(0, end));
+        buffer = buffer.slice(end + 1);
+        activity?.();
+        if (event.type === 'error') throw new Error(event.error);
+        if (event.type === 'done') finalReport = event.report;
+        if (event.type === 'progress') await progress?.(event.report);
+      }
+      if (buffer.length > 1024 * 1024) throw new Error('Analysströmmen innehåller en för stor rad.');
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
 }
 
 const officialClient = { origin: officialPlayOrigin, formatId: officialFormatId, tiers: officialTiers };

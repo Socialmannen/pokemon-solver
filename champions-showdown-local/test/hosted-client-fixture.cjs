@@ -50,6 +50,20 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
   assert.deepEqual(rules.flatMap(rule => rule.conditions.map(condition => condition.pageUrl.hostEquals)).sort(),
     ['127.0.0.1', 'localhost', 'play.pokemonshowdown.com', 'replay.pokemonshowdown.com']);
   await popup.goto('chrome-extension://' + await item.getAttribute('id') + '/popup.html');
+  await popup.evaluate(() => {
+    const fetcher = globalThis.fetch;
+    globalThis.fixtureReports = [];
+    globalThis.fetch = async (...args) => {
+      const response = await fetcher(...args);
+      if (response.headers.get('Content-Type')?.includes('application/x-ndjson')) {
+        response.clone().text().then(text => {
+          const end = text.trim().split('\n').map(line => JSON.parse(line)).find(event => event.type === 'done');
+          if (end) globalThis.fixtureReports.push(end.report);
+        }).catch(() => {});
+      }
+      return response;
+    };
+  });
   const openDocument = await popup.evaluate(() => globalThis.performance.timeOrigin);
   let trainingRequests = 0;
   popup.on('request', request => { if (request.url() === coachOrigin + '/training') trainingRequests++; });
@@ -104,9 +118,15 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
     const clickSolve = () => popup.locator('#solve').evaluate(button => button.click());
     const nextResponse = () => popup.waitForResponse(response => response.url() === coachOrigin + '/training');
     const advice = async () => {
+      const index = await popup.evaluate(() => globalThis.fixtureReports.length);
       const response = nextResponse();
       await clickSolve();
-      return (await response).json();
+      const received = await response;
+      if (received.headers()['content-type']?.includes('application/x-ndjson')) {
+        await popup.waitForFunction(index => globalThis.fixtureReports.length > index, index);
+        return popup.evaluate(index => globalThis.fixtureReports[index], index);
+      }
+      return received.json();
     };
     const current = () => popup.waitForFunction(() => document.querySelector('#result').textContent.startsWith('Rekommendation'));
     const previous = () => popup.waitForFunction(() =>
@@ -140,7 +160,9 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
     await page.goto(official);
     await popup.waitForFunction(() => document.querySelector('#decision-status').textContent === 'Dragval · tur 1' &&
       document.querySelector('#solve').textContent === 'Lös');
+    const running = popup.waitForFunction(() => document.querySelector('#result').textContent.includes('Analysen fortsätter i bakgrunden.'));
     const output = await advice();
+    await running;
     assert.equal(output.status, 'complete', output.reason ?? output.error);
     assert.equal(output.phase, 'move');
     assert.equal(output.modelBasis, 'observed-opening');

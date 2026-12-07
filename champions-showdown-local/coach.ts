@@ -171,7 +171,8 @@ function openingBattles(side: Side, own: Set[], opponent: Set[], observation: Ob
 }
 
 export function recommend(model: Model, raw: unknown, context: Parameters<typeof readObservation>[1], checkpoint?: ObservationCheckpoint,
-  options?: { reconstructionMs: number; allowPartialReconstruction: boolean; damageShortlist?: boolean }) {
+  options?: { reconstructionMs: number; allowPartialReconstruction: boolean; damageShortlist?: boolean; searchMs?: number;
+    keepProgress?: boolean }) {
   const started = performance.now();
   if (model.version !== version || model.revision !== revision || model.provenance !== 'model-hypotheses' ||
       sides.every(side => model.side !== side) || !Array.isArray(model.own) || model.own.length !== 6 ||
@@ -211,6 +212,7 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
   }
   const observedOpening = opening?.length === observation.events.length;
   let reconstructionIncomplete = false;
+  const deadline = started + (options?.reconstructionMs ?? 5_000);
   const diagnostics: ReconstructionDiagnostics = { prefix: 0, unsupported: 0, choices: 0, outcomes: 0 };
   let ownRequestMismatches = 0;
   let openingCandidates = 0;
@@ -220,7 +222,11 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
     (!request || equal(ownRequest(battle[model.side].activeRequest, model.side), request));
   const extend = (battle: Battle, hypothesis: Hypothesis, key: string): Candidate[] => {
     if (reconstructionIncomplete) return [];
-    const states = continueFromObservation(battle, observation.events, started + (options?.reconstructionMs ?? 5_000), diagnostics);
+    if (performance.now() >= deadline) {
+      reconstructionIncomplete = true;
+      return [];
+    }
+    const states = continueFromObservation(battle, observation.events, deadline, diagnostics, options?.keepProgress);
     if (!states) {
       reconstructionIncomplete = true;
       return [];
@@ -255,7 +261,12 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
   });
   const reused = useCheckpoint ? cached.candidates.flatMap(({ battle, hypothesis }) =>
     extend(Battle.fromJSON(structuredClone(battle.toJSON())), hypothesis, hypothesis.id)) : [];
-  const compatible = reused.length || reconstructionIncomplete ? reused : cold();
+  let compatible = reused.length || reconstructionIncomplete ? reused : cold();
+  reconstructionIncomplete ||= performance.now() >= deadline;
+  if (options?.keepProgress && compatible.length > 96) {
+    compatible = compatible.sort((a, b) => b.hypothesis.weight - a.hypothesis.weight).slice(0, 96);
+    diagnostics.limited = true;
+  }
   if ((reconstructionIncomplete && !(options?.allowPartialReconstruction && compatible.length)) ||
       (observedModel && compatible.length > 96)) {
     return { status: 'incomplete', reason: 'Matchförloppet överskred budgeten för att verifiera alla scenarier', cutoff };
@@ -322,9 +333,10 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
     const replies = battle[foe].requestState ? enumerateReplacements(battle, foe).length : 1;
     return sum + enumerateReplacements(battle, model.side).length * replies;
   }, 0);
+  const nodeBudget = Math.max(24, branchCount * 5);
   const search = searchOneTurn({ player: model.side, scenarios, ownChoices, expectedFormat: formatid, allowReserves: true,
-    maxDepth: 1, minSamples: 2, nodeBudget: Math.max(24, branchCount * 5),
-    timeMs: options?.damageShortlist ? Math.max(1, 8_000 - (performance.now() - searchStarted)) : 8_000, seed: 116 },
+    maxDepth: 1, minSamples: 2, nodeBudget,
+    timeMs: options?.damageShortlist ? Math.max(1, 8_000 - (performance.now() - searchStarted)) : options?.searchMs ?? 8_000, seed: 116 },
     weights, evaluatePosition);
   const best = search.minimumSamplesComplete ? rankCandidates(search.rows).robust[0] : null;
   if (!best?.protocol) return { status: 'incomplete', reason: 'Sökbudgeten räckte inte till motdragen i kortlistan', cutoff };
@@ -334,10 +346,11 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
   }
   return { status: 'complete', format, phase, cutoff, compatible: compatible.length,
     recommendation: { protocol: best.protocol, label: best.ownPair, heuristic: best.value },
+    ...(options?.keepProgress ? { searchPartial: search.attempted < nodeBudget } : {}),
     coverage: { scope: ownChoices ? 'shortlisted-move-pairs' : 'enumerated-forced-replacements',
       maxPairsPerSide: ownChoices ? Math.max(ownChoices.length, ...scenarios.map(scenario => scenario.opponentChoices?.length ?? 0)) : null,
       samplesPerBranch: search.samplesPerBranch, totalBranches: search.totalBranches },
     ...(observedModel ? { modelBasis: observedOpening ? 'observed-opening' : 'observed-continuation',
-      reusedObservation: reused.length > 0, reconstructionPartial: reconstructionIncomplete,
+      reusedObservation: reused.length > 0, reconstructionPartial: reconstructionIncomplete || Boolean(diagnostics.limited),
       elapsedMs: Math.round(performance.now() - started) } : {}) };
 }
