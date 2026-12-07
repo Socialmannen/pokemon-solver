@@ -12,9 +12,10 @@ import { trainingCatalog } from '../training-profile';
 import { wireObservation } from '../extension/protocol.mjs';
 import { resolveServerArgs } from '../server-settings';
 
-function spawnCoach(args: string[], config = join(tmpdir(), 'champions-test-no-config-' + process.pid + '.json')) {
+function spawnCoach(args: string[], config = join(tmpdir(), 'champions-test-no-config-' + process.pid + '.json'),
+  diagnosticLog = join(tmpdir(), 'champions-test-decisions-' + process.pid + '.jsonl')) {
   return Bun.spawn([Bun.argv[0]!, 'run', 'server.ts', ...args, '--port', '0'], {
-    stdout: 'pipe', env: { ...process.env, CHAMPIONS_COACH_CONFIG: config },
+    stdout: 'pipe', env: { ...process.env, CHAMPIONS_COACH_CONFIG: config, CHAMPIONS_DECISION_LOG: diagnosticLog },
   });
 }
 
@@ -159,6 +160,99 @@ test('a later turn can offer a preliminary legal pair when an opponent model fai
   }
 }, 15_000);
 
+test('unsupported historical transformations still allow a legal preliminary move pair', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'champions-unknown-event-'));
+  const log = join(folder, 'decisions.jsonl');
+  const server = spawnCoach(['--official-training'], undefined, log);
+  try {
+    const { transport } = await boundCoach(server);
+    const model = { ...fixturesModel, source: {
+      room: 'battle-' + officialFormatId + '-993', tab: officialCapture, capture: officialCapture,
+    } };
+    const battle = start(model.own, model.hypotheses[0]!.opponent, model.side, [12, 23, 34, 45]);
+    applyStep(battle, { p1: 'team 1234', p2: 'team 1234' });
+    applyStep(battle, { p1: 'move 2, move 4', p2: 'move 2, move 4' });
+    for (const turn of [2, 3]) {
+      const { observation } = snapshot(battle, model, turn);
+      const turnTwo = observation.lines.indexOf('|turn|2');
+      observation.lines.splice(turnTwo, 0, '|-transform|p2a: Gholdengo|p1a: Gholdengo');
+      observation.cutoff.through++;
+      observation.own.through++;
+      const advice = await requestTrainingAdvice(observation, true, transport, Teams.pack(battle.p1.team));
+      expect(advice).toMatchObject({ status: 'preliminary', phase: 'move', cutoff: { turn } });
+      expect(advice.fallbackReason).toContain('ännu inte stöder');
+      expect(battle.p1.choose(advice.recommendation.protocol)).toBe(true);
+      battle.p1.clearChoice();
+      expect(await requestInspection(observation, transport)).toMatchObject({ status: 'inspected' });
+      if (turn === 2) applyStep(battle, { p1: 'move 2, move 4', p2: 'move 2, move 4' });
+    }
+    for (let attempt = 0; attempt < 20 && !await Bun.file(log).exists(); attempt++) await Bun.sleep(20);
+    const entries = (await Bun.file(log).text()).trim().split('\n').map(line => JSON.parse(line));
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ event: '-transform', turn: 1, phase: 'move', reason: 'unsupported-event' });
+    expect(JSON.stringify(entries)).not.toContain('Gholdengo');
+
+    // A directory cannot be appended to as a file.
+    const blocked = spawnCoach(['--official-training'], undefined, folder);
+    try {
+      const bound = await boundCoach(blocked);
+      const { observation } = snapshot(battle, model, 3);
+      observation.lines.splice(-1, 0, '|-transform|p2a: Gholdengo|p1a: Gholdengo');
+      observation.cutoff.through++;
+      observation.own.through++;
+      expect(await requestTrainingAdvice(observation, true, bound.transport, Teams.pack(battle.p1.team)))
+        .toMatchObject({ status: 'preliminary' });
+    } finally {
+      blocked.kill();
+      await blocked.exited;
+    }
+  } finally {
+    server.kill();
+    await server.exited;
+    await rm(folder, { recursive: true, force: true });
+  }
+}, 15_000);
+
+test('the coach retunes an underestimated attack and keeps serving after an unexplained hit', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'champions-damage-test-'));
+  const path = join(folder, 'opponents.json');
+  const baseline = structuredClone(fixturesModel.hypotheses[0]!.opponent);
+  await Bun.write(path, JSON.stringify({ format: '[Gen 9 Champions] VGC 2026 Reg M-D',
+    opponentSets: baseline.map(set => ({ ...set, weight: 1, completeness: 'complete' })) }));
+  const server = spawnCoach(['--official-training', '--opponents', path]);
+  try {
+    const { transport } = await boundCoach(server);
+    for (const [index, item] of ['Choice Band', 'Life Orb'].entries()) {
+      const actual = structuredClone(baseline);
+      actual[1] = { ...actual[1]!, item, nature: 'Adamant', evs: { atk: 32, spd: 32, hp: 2 } };
+      const own = structuredClone(fixturesModel.own);
+      own[1]!.moves[3] = 'Swords Dance';
+      const model = { ...fixturesModel, own, source: {
+        room: 'battle-' + officialFormatId + '-' + (950 + index), tab: officialCapture, capture: officialCapture,
+      } };
+      const battle = start(model.own, actual, model.side, [1, 2, 3, 4]);
+      applyStep(battle, { p1: 'team 1234', p2: 'team 1234' });
+      applyStep(battle, { p1: 'move 2, move 4', p2: 'move 2, move 1 2' });
+      const { observation } = snapshot(battle, model, 2);
+      const packed = Teams.pack(battle.p1.team);
+      const advice = await requestTrainingAdvice(observation, true, transport, packed);
+      expect(advice).toMatchObject({ status: 'complete', phase: 'move', hypothesisSource: 'damage-adjusted' });
+      expect(battle.p1.choose(advice.recommendation.protocol)).toBe(true);
+      battle.p1.clearChoice();
+      const inconsistent = { ...observation, lines: observation.lines.map(line =>
+        line.startsWith('|-damage|p1b: ') ? line.replace(/\|\d+\/100[^|]*$/, '|1/100') : line) };
+      const fallback = await requestTrainingAdvice(inconsistent, true, transport, packed);
+      expect(fallback).toMatchObject({ status: 'preliminary', phase: 'move' });
+      expect(battle.p1.choose(fallback.recommendation.protocol)).toBe(true);
+      expect(await requestInspection(observation, transport)).toMatchObject({ status: 'inspected' });
+    }
+  } finally {
+    server.kill();
+    await server.exited;
+    await rm(folder, { recursive: true, force: true });
+  }
+}, 30_000);
+
 test('imports a saved public replay and an optional own Showdown sideupdate packet', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'champions-replay-test-'));
   try {
@@ -203,7 +297,9 @@ test('a saved training setup survives restart and the inspection override leaves
         const { transport } = await boundCoach(server);
         expect(await requestInspection(hosted, transport)).toMatchObject({ status: 'inspected' });
         if (args.length) await expect(requestTrainingAdvice(hosted, true, transport)).rejects.toThrow('--official-training');
-        else await expect(requestTrainingAdvice(hosted, true, transport)).rejects.toThrow('Kompletta motståndarset saknas');
+        else expect(await requestTrainingAdvice(hosted, true, transport)).toMatchObject({
+          status: 'preliminary', phase: 'teampreview', fallbackReason: expect.stringContaining('Kompletta motståndarset saknas'),
+        });
       } finally {
         server.kill();
         await server.exited;

@@ -26,7 +26,11 @@ Motståndarhypoteserna använder kompletta set för den synliga laguppställning
 
 När en tur har en observerad direkt träff provar rekonstruktionen också samtliga 16 tillåtna skaderullningar för den träffen. Showdowns offentliga HP-rad och din privata begäran måste båda stämma. Meddelandet vid avvikelse skiljer på bland annat startläge, möjliga drag, provade simuleringsutfall och egen begäran.
 
-Om simuleringen saknar en kompatibel hypotes kan träningsläget visa **Preliminärt råd** för ett öppet dragval. Det kräver en egen lagimport som stämmer med begäran och identifierbara aktiva Pokémon. Rådet begränsas till ordinarie attacker med kontrollerbara mål och uppskattar grundstyrka, träffsäkerhet, STAB och typmatchning. Det simulerar varken turordning eller dolda egenskaper. När kraven saknas, eller valet gäller lagpreview eller tvingat byte, krävs den vanliga matchande modellen.
+När en observerad direktträff motsäger katalogen kan träningsmotorn prova ett begränsat antal hela motståndarset med alternativa föremål, Stat Points och nature. Fysiska attacker kan prövas med Choice Band och specialattacker med Choice Specs. Life Orb prövas separat och dess synliga rekyl ingår i matchningen. Delade lagblad låser avslöjade värden. Showdown måste återskapa den offentliga loggen och den egna exakta begäran innan en ny hypotes används.
+
+Om simuleringen ändå inte hittar en kompatibel position kan träningsläget visa **Preliminärt råd** från den egna aktuella begäran och det som syns. Vid lagval jämförs typtäckningen mot synliga arter. Vid dragval bedöms ordinarie attacker med kontrollerbara mål. Vid tvingat byte rangordnas tillgängliga ersättare efter återstående HP. Den preliminära bedömningen simulerar varken turordning eller dolda egenskaper. Coachen avstår när beslutet eller de egna valen inte går att verifiera.
+
+Okända historiska händelser och avbruten rekonstruktion loggas lokalt i `decisions.jsonl` bredvid serverinställningarna. Loggen sparar händelsetyp, tur, beslutsfas, orsak och tid. Vid 128 KiB börjar loggen om. En okänd historisk händelse kan göra typen osäker fram till nästa bekräftade inträde. Senare observationer används fortfarande för preliminära råd.
 
 Du kan spara en egen katalog eller lagfil för framtida starter. Inställningarna lagras utanför projektet i `%LOCALAPPDATA%\ChampionsCoach\server.json` på Windows. Kommandot med `--save-config` sparar inställningarna och avslutas. En vanlig start med flaggor skriver inte till filen. `--inspect-only` åsidosätter sparat träningsläge under den körningen.
 

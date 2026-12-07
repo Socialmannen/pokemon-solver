@@ -2,12 +2,12 @@ import { expect, test } from 'bun:test';
 import { Battle } from '../../champions-coach/node_modules/pokemon-showdown/dist/sim/battle.js';
 import { PRNG } from '../../champions-coach/node_modules/pokemon-showdown/dist/sim/prng.js';
 import catalog from '../catalogs/reg-md-doubles.json';
-import { applyStep, recommend, start, type Set } from '../coach';
+import { applyStep, modelBattle, recommend, start, type Scenario, type Set } from '../coach';
 import { readObservation } from '../extension/protocol.mjs';
 import { wastesFakeOutOnGhost } from '../move-targets';
 import { continueFromObservation } from '../observed-turns';
 import { preliminaryMoves } from '../preliminary';
-import { fixturesModel, snapshot } from './fixtures';
+import { fixturesModel, snapshot, threeFixtures } from './fixtures';
 
 test('Rillaboom Fake Out checks both Basculegion formes by slot, and Scrappy bypasses Ghost immunity', () => {
   const rillaboom = catalog.opponentSets.find(set => set.species === 'Rillaboom') as Set;
@@ -79,3 +79,14 @@ test('a possible single-hit damage roll survives a sampling gap without overlook
   expect(resolve(changedTarget)).toEqual([]);
   expect(resolve(inventedCritical)).toEqual([]);
 }, 30_000);
+
+test('fallback selects a legal forced switch even without a reconstructed opponent state', () => {
+  const { models, frames } = threeFixtures();
+  const model = models[2]!;
+  const frame = frames[2]!;
+  const state = readObservation(frame.observation, frame.expected);
+  const battle = modelBattle(model, model.hypotheses[0] as Scenario);
+  const result = preliminaryMoves(model.own, state, 'Okänt motståndarset');
+  expect(result).toMatchObject({ status: 'preliminary', phase: 'switch' });
+  expect(battle.p1.choose(result!.recommendation.protocol)).toBe(true);
+});

@@ -24,20 +24,21 @@ function turnEvidence(lines: string[]) {
   for (const line of lines) {
     const [, event, actor, data, target, ...tags] = line.split('|');
     const key = slot(actor);
-    if (unsupported.has(event ?? '')) return null;
+    if (unsupported.has(event ?? '')) return { unknown: event! } as const;
     if (event === 'switch' && key && actor && data && moves.size === 0 && !entrants.has(key)) {
       entrants.set(key, { species: data.split(',')[0]!, name: actor.slice(5) });
     }
-    if (event === 'cant' && (!key || data !== 'flinch' || moves.has(key))) return null;
+    if (event === 'cant' && (!key || data !== 'flinch' || moves.has(key))) return { unknown: 'cant' } as const;
     if ((event === 'faint' || event === 'cant') && key) interrupted.add(key);
     if (event !== 'move') continue;
-    if (!key || !data || moves.has(key) || interrupted.has(key) || tags.some(tag => tag.startsWith('[from]'))) return null;
+    if (!key || !data || moves.has(key) || interrupted.has(key) || tags.some(tag => tag.startsWith('[from]'))) return { unknown: 'move' } as const;
     moves.set(key, { name: data, target: slot(target) });
   }
   const damage = lines.filter(line => line.startsWith('|-damage|'));
+  const direct = damage.filter(line => !line.includes('|[from] '));
   return { moves, entrants, interrupted, samples: damage.length ? 16 : 4,
-    sweepSingleHit: damage.length === 1 && !damage[0]!.includes('|[from] ') &&
-      !lines.some(line => line.startsWith('|-hitcount|')) };
+    sweepHitIndex: direct.length === 1 && !lines.some(line => line.startsWith('|-hitcount|'))
+      ? lines.indexOf(direct[0]!) : -1 };
 }
 
 function targetSlot(side: Side, location: number) {
@@ -45,7 +46,7 @@ function targetSlot(side: Side, location: number) {
   return at(targetSide, Math.abs(location) - 1);
 }
 
-function historicalChoices(battle: Battle, side: Side, evidence: NonNullable<ReturnType<typeof turnEvidence>>) {
+function historicalChoices(battle: Battle, side: Side, evidence: Extract<ReturnType<typeof turnEvidence>, { moves: unknown }>) {
   const team = battle[side];
   if (!team.requestState) return [''];
   const matchesSwitch = (action: string, key: string) => {
@@ -75,7 +76,8 @@ function historicalChoices(battle: Battle, side: Side, evidence: NonNullable<Ret
     }));
 }
 
-export type ReconstructionDiagnostics = { prefix: number; unsupported: number; choices: number; outcomes: number };
+export type ReconstructionDiagnostics = { prefix: number; unsupported: number; choices: number; outcomes: number;
+  unknownEvent?: { kind: string; turn: number } };
 
 export function continueFromObservation(battle: Battle, events: string[], deadline: number, diagnostics?: ReconstructionDiagnostics) {
   const initial = visible(battle);
@@ -91,8 +93,12 @@ export function continueFromObservation(battle: Battle, events: string[], deadli
     pending.delete(offset);
     const nextTurn = events.findIndex((line, i) => i >= offset && line.startsWith('|turn|'));
     const evidence = turnEvidence(events.slice(offset, nextTurn < 0 ? undefined : nextTurn + 1));
-    if (!evidence) {
-      if (diagnostics) diagnostics.unsupported++;
+    if (evidence.unknown) {
+      if (diagnostics) {
+        diagnostics.unsupported++;
+        const turnMarker = events.slice(0, offset).findLast(line => line.startsWith('|turn|'));
+        diagnostics.unknownEvent ??= { kind: evidence.unknown, turn: Number(turnMarker?.slice(6) ?? 0) };
+      }
       continue;
     }
     for (const state of states.values()) {
@@ -103,40 +109,45 @@ export function continueFromObservation(battle: Battle, events: string[], deadli
         continue;
       }
       const from = state.toJSON();
-      const attempts = evidence.samples + (evidence.sweepSingleHit ? 16 : 0);
-      for (const a of p1) for (const b of p2) for (let sample = 0; sample < attempts; sample++) {
-        if (performance.now() >= deadline) return null;
-        const copy = Battle.fromJSON(structuredClone(from));
-        // Sample outcomes locally. The match RNG seed is unavailable to the coach.
-        const seed = sample < evidence.samples ? sample : 0;
-        copy.prng = new PRNG([317 + seed * 2191, 1419 + seed * 131, 97 + seed * 2731, 4051 + seed * 1013]);
-        // Cover each legal damage roll once for a single observed direct hit.
-        // Crit, accuracy, effects, ordering and the resulting log still come from Showdown.
-        const original = copy.randomizer;
-        const sweeping = sample >= evidence.samples;
-        if (sweeping) {
-          let first = true;
-          copy.randomizer = function (base: number) {
-            if (!first) return original.call(this, base);
-            first = false;
-            this.random(16);
-            return this.trunc(this.trunc(base * (100 - (sample - evidence.samples))) / 100);
-          };
+      for (const a of p1) for (const b of p2) {
+        let sweepSeed: number | undefined;
+        const beforeHit = evidence.sweepHitIndex < 0 ? [] : events.slice(0, offset + evidence.sweepHitIndex);
+        for (let sample = 0; sample < evidence.samples + (sweepSeed === undefined ? 0 : 16); sample++) {
+          if (performance.now() >= deadline) return null;
+          const copy = Battle.fromJSON(structuredClone(from));
+          // Sample outcomes locally. The match RNG seed is unavailable to the coach.
+          const seed = sample < evidence.samples ? sample : sweepSeed!;
+          copy.prng = new PRNG([317 + seed * 2191, 1419 + seed * 131, 97 + seed * 2731, 4051 + seed * 1013]);
+          // Cover each legal damage roll once for a single observed direct hit.
+          // Crit, accuracy, effects, ordering and the resulting log still come from Showdown.
+          const original = copy.randomizer;
+          const sweeping = sample >= evidence.samples;
+          if (sweeping) {
+            let first = true;
+            copy.randomizer = function (base: number) {
+              if (!first) return original.call(this, base);
+              first = false;
+              this.random(16);
+              return this.trunc(this.trunc(base * (100 - (sample - evidence.samples))) / 100);
+            };
+          }
+          const accepted = (a || b) && (!a || copy.choose('p1', a)) && (!b || copy.choose('p2', b));
+          if (sweeping) delete copy.randomizer;
+          if (!accepted) continue;
+          const projected = visible(copy);
+          if (!sweeping && beforeHit.length && projected.length >= beforeHit.length &&
+              matchesPrefix(projected, beforeHit)) sweepSeed ??= sample;
+          if (projected.length <= offset || !matchesPrefix(events, projected)) {
+            if (diagnostics) diagnostics.outcomes++;
+            continue;
+          }
+          const { prng: _rng, log: _log, inputLog: _inputs, ...stateData } = copy.toJSON();
+          const key = JSON.stringify(stateData);
+          const branch = pending.get(projected.length) ?? new Map<string, Battle>();
+          if (!branch.has(key)) branch.set(key, copy);
+          if (branch.size > 12) return null;
+          pending.set(projected.length, branch);
         }
-        const accepted = (a || b) && (!a || copy.choose('p1', a)) && (!b || copy.choose('p2', b));
-        if (sweeping) delete copy.randomizer;
-        if (!accepted) continue;
-        const projected = visible(copy);
-        if (projected.length <= offset || !matchesPrefix(events, projected)) {
-          if (diagnostics) diagnostics.outcomes++;
-          continue;
-        }
-        const { prng: _rng, log: _log, inputLog: _inputs, ...stateData } = copy.toJSON();
-        const key = JSON.stringify(stateData);
-        const branch = pending.get(projected.length) ?? new Map<string, Battle>();
-        if (!branch.has(key)) branch.set(key, copy);
-        if (branch.size > 12) return null;
-        pending.set(projected.length, branch);
       }
     }
   }

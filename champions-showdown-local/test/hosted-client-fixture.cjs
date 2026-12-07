@@ -93,7 +93,9 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
     });
     await popup.waitForFunction(() => document.querySelector('#result').textContent.includes('inaktuell'));
     const refused = await advice();
-    assert.match(refused.error, /katalogen.*Vaporeon/);
+    assert.equal(refused.status, 'preliminary');
+    assert.match(refused.fallbackReason, /katalogen.*Vaporeon/);
+    assert.match(refused.recommendation.protocol, /^team [1-6]{4}$/);
     await page.goto(official);
     const output = await advice();
     assert.equal(output.status, 'complete', output.reason ?? output.error);

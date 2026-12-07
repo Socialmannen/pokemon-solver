@@ -150,7 +150,8 @@ function openingBattles(side: Side, own: Set[], opponent: Set[], observation: Ob
   }));
 }
 
-export function recommend(model: Model, raw: unknown, context: Parameters<typeof readObservation>[1], checkpoint?: ObservationCheckpoint) {
+export function recommend(model: Model, raw: unknown, context: Parameters<typeof readObservation>[1], checkpoint?: ObservationCheckpoint,
+  options?: { reconstructionMs: number; allowPartialReconstruction: boolean }) {
   const started = performance.now();
   if (model.version !== version || model.revision !== revision || model.provenance !== 'model-hypotheses' ||
       sides.every(side => model.side !== side) || !Array.isArray(model.own) || model.own.length !== 6 ||
@@ -196,7 +197,7 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
     (!request || equal(ownRequest(battle[model.side].activeRequest, model.side), request));
   const extend = (battle: Battle, hypothesis: Hypothesis, key: string): Candidate[] => {
     if (reconstructionIncomplete) return [];
-    const states = continueFromObservation(battle, observation.events, started + 5_000, diagnostics);
+    const states = continueFromObservation(battle, observation.events, started + (options?.reconstructionMs ?? 5_000), diagnostics);
     if (!states) {
       reconstructionIncomplete = true;
       return [];
@@ -232,7 +233,8 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
   const reused = useCheckpoint ? cached.candidates.flatMap(({ battle, hypothesis }) =>
     extend(Battle.fromJSON(structuredClone(battle.toJSON())), hypothesis, hypothesis.id)) : [];
   const compatible = reused.length || reconstructionIncomplete ? reused : cold();
-  if (reconstructionIncomplete || (observedModel && compatible.length > 96)) {
+  if ((reconstructionIncomplete && !(options?.allowPartialReconstruction && compatible.length)) ||
+      (observedModel && compatible.length > 96)) {
     return { status: 'incomplete', reason: 'Matchförloppet överskred budgeten för att verifiera alla scenarier', cutoff };
   }
   if (!compatible.length) {
@@ -243,7 +245,7 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
       diagnostics.choices ? 'De observerade dragen kunde inte återskapas med hypotesernas drag och mål' :
       diagnostics.unsupported ? 'Den offentliga loggen innehåller ett förlopp som rekonstruktionen ännu inte stöder' :
       'Den offentliga loggen stämde inte med något av de simulerade startlägena';
-    return { status: 'unmatched', reason, cutoff };
+    return { status: 'unmatched', reason, cutoff, unknownEvent: diagnostics.unknownEvent };
   }
   if (observedModel && checkpoint && cutoff.requestId !== null && (!cached || cached.requestId < cutoff.requestId)) {
     checkpoint.latest = { model, events: observation.events, requestId: cutoff.requestId, candidates: compatible.map(({ battle, hypothesis }) =>
@@ -295,5 +297,6 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
     coverage: { scope: ownChoices ? 'shortlisted-move-pairs' : 'enumerated-forced-replacements',
       maxPairsPerSide: ownChoices ? maxPairs : null, samplesPerBranch: search.samplesPerBranch, totalBranches: search.totalBranches },
     ...(observedModel ? { modelBasis: observedOpening ? 'observed-opening' : 'observed-continuation',
-      reusedObservation: reused.length > 0, elapsedMs: Math.round(performance.now() - started) } : {}) };
+      reusedObservation: reused.length > 0, reconstructionPartial: reconstructionIncomplete,
+      elapsedMs: Math.round(performance.now() - started) } : {}) };
 }

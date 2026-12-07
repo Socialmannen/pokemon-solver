@@ -18,12 +18,18 @@ async function show(operation) {
       (report.status === 'preliminary' ? 'Preliminärt råd  ' : 'Rekommendation  ') + (recommendation.label ?? recommendation.protocol),
       recommendation.leads ? 'Leads  ' + recommendation.leads.join(' + ') : '',
       recommendation.reserves ? 'Reserver  ' + recommendation.reserves.join(' + ') : '',
-      report.status === 'preliminary' ? 'Tur ' + report.cutoff.turn + ' · drag och mål från din aktuella begäran och den synliga planen.' :
+      report.status === 'preliminary' ? 'Tur ' + report.cutoff.turn + (report.phase === 'switch'
+        ? ' · tillgängliga ersättare rangordnade efter återstående HP.'
+        : report.phase === 'teampreview' ? ' · typtäckning mot synliga arter.'
+          : ' · drag och mål från din aktuella begäran och den synliga planen.') :
         'Tur ' + report.cutoff.turn + ' · ' + report.compatible + ' kompatibla hypoteser',
       report.fallbackReason ? 'Simuleringen gav inget råd. ' + report.fallbackReason : '',
+      report.unknownEvent ? 'Okänd händelse på tur ' + report.unknownEvent.turn + ' (' + report.unknownEvent.kind + ').' : '',
       report.hypothesisSource === 'bundled-assumptions' ? 'Motståndarens set bygger på antaganden från den medföljande katalogen.' : '',
       report.hypothesisSource === 'local-set-catalog' ? 'Motståndarens set bygger på den lokala katalogen. Lagkombinationerna är hypoteser.' : '',
       report.hypothesisSource === 'open-team-sheet' ? 'Motståndarens öppna lagblad används. Statspoängen är antaganden.' : '',
+      report.hypothesisSource === 'damage-adjusted' ? 'Skadan stämde med alternativa antaganden om motståndarens set.' : '',
+      report.reconstructionPartial ? 'Tidsgränsen nåddes. Rådet använder de scenarier som hann verifieras.' : '',
       report.modelBasis === 'observed-opening' ? 'Tur ett utifrån synlig öppning. Motståndarens set och reserver är hypoteser.' : '',
       report.modelBasis === 'observed-continuation' ? 'Bygger på den offentliga matchloggen. Motståndarens set och reserver är hypoteser.' : '',
       report.coverage?.scope === 'shortlisted-move-pairs'

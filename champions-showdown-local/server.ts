@@ -4,6 +4,8 @@ import { officialCapture, officialFormatId, readObservation, wireObservation } f
 import { importTrainingTeam, MissingOpponentHypotheses, readOpponentSheet, trainingCatalog, trainingModel } from './training-profile';
 import { preliminaryMoves } from './preliminary';
 import { flagValue, resolveServerArgs } from './server-settings';
+import { damageHypotheses } from './damage-hypotheses';
+import { logDecision } from './decision-log';
 
 const hostname = '127.0.0.1';
 const args = await resolveServerArgs(Bun.argv.slice(2));
@@ -26,6 +28,7 @@ const model = modelPath ? await Bun.file(modelPath).json() as Model : null;
 const own = teamPath ? importTrainingTeam(await Bun.file(teamPath).text()) : null;
 const catalog = officialTraining && !model ? trainingCatalog(catalogPath ? await Bun.file(catalogPath).json() : undefined) : null;
 let currentTrainingModel: Model | undefined;
+let adaptedTrainingModel: Model | undefined;
 let currentPreview: string | undefined;
 let currentTeam: string | undefined;
 const checkpoint: ObservationCheckpoint = {};
@@ -112,17 +115,44 @@ const server = Bun.serve({ hostname, port, maxRequestBodySize: 2 * 1024 * 1024, 
           }
           currentPreview = preview;
           currentTeam = importedTeam;
+          adaptedTrainingModel = undefined;
         }
       }
-      const result = recommend(model ?? currentTrainingModel!, body.observation, body.expected, checkpoint);
-      if (!model && selectedTeam && (result.status === 'unmatched' || result.status === 'incomplete')) {
-        const preliminary = preliminaryMoves(selectedTeam, state, result.reason);
-        if (preliminary) return reply(preliminary);
+      const analyze = (candidate: Model, adapt = false) => {
+        try {
+          return recommend(candidate, body.observation, body.expected, checkpoint,
+            adapt ? { reconstructionMs: 4_000, allowPartialReconstruction: true } : undefined);
+        } catch {
+          return { status: 'unmatched' as const, reason: 'Simuleringen kunde inte läsa den här positionen', cutoff: state.cutoff };
+        }
+      };
+      let updated = !model && Boolean(adaptedTrainingModel);
+      let result = analyze(model ?? adaptedTrainingModel ?? currentTrainingModel!, updated);
+      if (!model && currentTrainingModel && state.request.mode === 'move' && result.status === 'unmatched') {
+        const alternative = damageHypotheses(adaptedTrainingModel ?? currentTrainingModel, state);
+        if (alternative) {
+          const retried = analyze(alternative, true);
+          if (retried.status === 'complete') {
+            adaptedTrainingModel = alternative;
+            result = retried;
+            updated = true;
+          }
+        }
+      }
+      const fallbackTeam = model?.own ?? selectedTeam;
+      if (result.status === 'unmatched' || result.status === 'incomplete') {
+        const event = 'unknownEvent' in result ? result.unknownEvent : undefined;
+        logDecision(state.source.room, {
+          event: event?.kind ?? 'reconstruction', turn: event?.turn ?? state.cutoff.turn, phase: state.request.mode,
+          reason: event ? 'unsupported-event' : result.status === 'incomplete' ? 'simulation-budget' : 'simulation-unmatched',
+        });
+        const preliminary = fallbackTeam && preliminaryMoves(fallbackTeam, state, result.reason);
+        if (preliminary) return reply({ ...preliminary, unknownEvent: event });
       }
       const reason = result.status === 'unmatched' ? result.reason +
-        '. Kontrollera din lagimport och täckningen för motståndarens lag.' : undefined;
+        '. Inget preliminärt val kunde verifieras för den här begäran.' : undefined;
       return reply({ ...result, ...(reason ? { reason } : {}),
-        hypothesisSource: model ? 'configured-model' : state.opponentSheet ? 'open-team-sheet' :
+        hypothesisSource: model ? 'configured-model' : updated ? 'damage-adjusted' : state.opponentSheet ? 'open-team-sheet' :
           catalogPath ? 'local-set-catalog' : 'bundled-assumptions' });
     }
     if (official) return reply({ error: 'Officiella matcher har skrivskyddad lägeskontroll' }, 403);
