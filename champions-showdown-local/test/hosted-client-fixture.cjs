@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 
-async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin) {
+async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin, coach) {
   const id = 'gen9championsvgc2026regmd-123';
   const room = 'battle-' + id;
   const official = 'https://play.pokemonshowdown.com/' + room;
@@ -46,7 +46,14 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
   await popup.goto('chrome://extensions/');
   const item = popup.locator('extensions-item').filter({ hasText: 'Champions Coach Local' });
   await item.waitFor();
-  const rules = await worker.evaluate(() => new Promise(resolve => chrome.declarativeContent.onPageChanged.getRules(resolve)));
+  const rules = await worker.evaluate(async () => {
+    const deadline = Date.now() + 5_000;
+    while (true) {
+      const installed = await new Promise(resolve => chrome.declarativeContent.onPageChanged.getRules(resolve));
+      if (installed.length || Date.now() >= deadline) return installed;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+  });
   assert.deepEqual(rules.flatMap(rule => rule.conditions.map(condition => condition.pageUrl.hostEquals)).sort(),
     ['127.0.0.1', 'localhost', 'play.pokemonshowdown.com', 'replay.pokemonshowdown.com']);
   await popup.goto('chrome-extension://' + await item.getAttribute('id') + '/popup.html');
@@ -117,10 +124,10 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
     const state = () => popup.locator('#decision-status').textContent();
     const clickSolve = () => popup.locator('#solve').evaluate(button => button.click());
     const nextResponse = () => popup.waitForResponse(response => response.url() === coachOrigin + '/training');
-    const advice = async () => {
+    const advice = async (begin = clickSolve) => {
       const index = await popup.evaluate(() => globalThis.fixtureReports.length);
       const response = nextResponse();
-      await clickSolve();
+      await begin();
       const received = await response;
       if (received.headers()['content-type']?.includes('application/x-ndjson')) {
         await popup.waitForFunction(index => globalThis.fixtureReports.length > index, index);
@@ -149,7 +156,13 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
     });
     await popup.waitForFunction(() => document.querySelector('#decision-status').textContent === 'Lagval · tur 0');
     assert.equal(await popup.locator('input[type=checkbox]').count(), 0);
-    const first = await advice();
+    await coach.stop();
+    const unavailable = popup.waitForEvent('requestfailed', request => request.url() === coachOrigin + '/training');
+    await clickSolve();
+    await unavailable;
+    await popup.waitForFunction(() => document.querySelector('#result').textContent.includes('Väntar på den lokala motorn'));
+    assert.equal(await popup.locator('#solve').textContent(), 'Pausa');
+    const first = await advice(coach.start);
     assert.equal(first.status, 'complete', first.reason ?? first.error);
     assert.equal(first.phase, 'teampreview');
     assert.equal(first.ownTeamSource, 'showdown-teambuilder');
@@ -176,7 +189,7 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
     await previous();
     assert.match(await popup.locator('#previous-title').textContent(), /tur 1.*Dragval/);
     assert.match(await state(), /Val påbörjat/);
-    assert.equal(trainingRequests, 2);
+    assert.ok(trainingRequests >= 3);
 
     const mocked = [];
     await browser.route(coachOrigin + '/training', async route => {
@@ -184,6 +197,8 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
       const { request } = observation.own;
       const rqid = observation.cutoff.requestId;
       mocked.push(rqid);
+      if (rqid === 27 || rqid === 29) return route.abort('connectionrefused');
+      if (rqid === 31) return route.fulfill({ status: 409, json: { error: 'Fiktivt lag saknas' } });
       if (rqid === 22 || rqid === 24) {
         await new Promise(resolve => setTimeout(resolve, 13_000));
       }
@@ -248,6 +263,26 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
     await clickSolve();
     await waitForResult('Fiktivt råd 26');
 
+    await next('move', 27, 8);
+    await waitForResult('Väntar på den lokala motorn');
+    await previous();
+    assert.match(await popup.locator('#previous-result').textContent(), /Fiktivt råd 26/);
+    await next('move', 28, 9);
+    await waitForResult('Fiktivt råd 28');
+    await next('move', 29, 10);
+    await waitForResult('Väntar på den lokala motorn');
+    await clickSolve();
+    await next('move', 30, 11);
+    await popup.waitForFunction(() => document.querySelector('#decision-status').textContent === 'Dragval · tur 11');
+    await new Promise(resolve => setTimeout(resolve, 1_400));
+    assert.deepEqual(mocked, [20, 21, 22, 23, 24, 25, 26, 27, 28, 29]);
+    await clickSolve();
+    await waitForResult('Fiktivt råd 30');
+    await next('move', 31, 12);
+    await waitForResult('Fiktivt lag saknas');
+    await new Promise(resolve => setTimeout(resolve, 1_400));
+    assert.equal(mocked.filter(id => id === 31).length, 1);
+
     const seen = trainingRequests;
     const another = await browser.newPage();
     await another.goto(official);
@@ -276,7 +311,7 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
     assert.equal(trainingRequests, seen);
     console.log(JSON.stringify({ officialTrainingFixture: true, preview: first.recommendation.protocol,
       recommendation: output.recommendation.protocol, automaticRequests: mocked, staleAndTimeout: true,
-      unknownTargets: true, pause: true, unsupportedHost: true }));
+      unknownTargets: true, pause: true, unsupportedHost: true, engineStartedAfterSolve: true }));
   }
 
   await page.goto(replay);

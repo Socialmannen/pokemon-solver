@@ -2,6 +2,8 @@ import { readStandardClient } from './standard-client.mjs';
 import { captureAddress, officialCapture, officialFormatId, officialPlayOrigin, officialTiers, origin,
   publicCommands, version, wireObservation } from './protocol.mjs';
 
+export class MotorUnavailable extends Error {}
+
 export async function activeCapture(tabs, kind = 'saved') {
   const [before] = await tabs.query({ active: true, currentWindow: true });
   const binding = captureAddress(before?.url, kind);
@@ -53,8 +55,9 @@ async function postObservation(path, input, fetcher, trainingConfirmed, savedTea
       '/training': 'bun run server.ts',
       '/recommend': 'bun run server.ts --model "sökväg till modellfilen"',
     };
-    throw new Error(`Ingen kontakt med den lokala motorn på ${origin}. Kontrollera att den körs i champions-showdown-local med ${commands[path]}.`, { cause });
+    throw new MotorUnavailable(`Ingen kontakt med den lokala motorn på ${origin}. Kontrollera att den körs i champions-showdown-local med ${commands[path]}.`, { cause });
   }
+  if (path === '/training' && response.status === 503) throw new MotorUnavailable('Den lokala motorn är tillfälligt otillgänglig.');
   if (response.ok && updates && response.headers.get('Content-Type')?.startsWith('application/x-ndjson')) {
     return readTrainingUpdates(response, updates);
   }
@@ -69,10 +72,12 @@ async function readTrainingUpdates(response, { activity, progress }) {
   let finalReport;
   try {
     while (true) {
-      const { done, value } = await reader.read();
+      const { done, value } = await reader.read().catch(cause => {
+        throw new MotorUnavailable('Anslutningen till den lokala motorn bröts.', { cause });
+      });
       if (done) {
         if (finalReport) return finalReport;
-        throw new Error('Analysströmmen avslutades före slutsvaret.');
+        throw new MotorUnavailable('Analysströmmen avslutades före slutsvaret.');
       }
       buffer += value;
       let end;

@@ -1,4 +1,4 @@
-import { decisionKey, matchKey } from './transport.mjs';
+import { decisionKey, matchKey, MotorUnavailable } from './transport.mjs';
 
 export const trainingTimeoutMs = 30_000;
 
@@ -40,10 +40,12 @@ export function trainingSession({ read, requestAdvice, write, render }) {
     session.pending?.abort();
     session.pending = undefined;
     session.current = undefined;
+    session.retry = undefined;
   };
 
   async function solve(state, marker, key) {
     const pending = new AbortController();
+    let sent = false;
     state.pending = pending;
     const current = () => session === state && state.running && state.pending === pending && state.key === key;
     let timeout;
@@ -52,7 +54,7 @@ export function trainingSession({ read, requestAdvice, write, render }) {
       timeout = setTimeout(() => pending.abort(), trainingTimeoutMs);
     };
     activity();
-    write('Analyserar lokalt.');
+    if (!state.retry) write('Analyserar lokalt.');
     update();
     try {
       const capture = await read();
@@ -76,15 +78,28 @@ export function trainingSession({ read, requestAdvice, write, render }) {
       };
       const report = await requestAdvice(capture, state.team, pending.signal, () => {
         if (!current() || pending.signal.aborted) return false;
-        state.sentThrough = marker.requestId;
+        sent = true;
         return true;
       }, { activity, progress: advice => present(advice, true) });
       await present(report, false);
+      if (current()) {
+        if (sent) state.sentThrough = marker.requestId;
+        state.retry = undefined;
+      }
     } catch (error) {
       if (current()) {
-        const message = pending.signal.aborted ? 'Motorn svarade inte i tid. Väntar på nästa beslut.' : error.message;
+        const retryable = !pending.signal.aborted && error instanceof MotorUnavailable;
+        const message = retryable ? 'Väntar på den lokala motorn. Försöker igen automatiskt.'
+          : pending.signal.aborted ? 'Motorn svarade inte i tid. Väntar på nästa beslut.' : error.message;
         write(state.current ? state.current.advice + '\n' + message : message);
-        state.blocked = key;
+        if (retryable) {
+          const delay = Math.min((state.retry?.delay ?? 500) * 2, 8_000);
+          state.retry = { delay, at: Date.now() + delay };
+        } else {
+          if (sent) state.sentThrough = marker.requestId;
+          state.retry = undefined;
+          state.blocked = key;
+        }
       }
     } finally {
       clearTimeout(timeout);
@@ -144,9 +159,10 @@ export function trainingSession({ read, requestAdvice, write, render }) {
           update();
         }
       }
-      return;
+      if (session !== state || state.key !== key || !state.running || !state.retry) return;
     }
     if (state.pending) return;
+    if (state.retry && Date.now() < state.retry.at) return;
     if (marker.requestId > state.sentThrough && state.blocked !== key) void solve(state, marker, key);
   }
 

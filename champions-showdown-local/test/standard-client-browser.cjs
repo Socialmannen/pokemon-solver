@@ -76,14 +76,20 @@ async function main() {
           opponentSets: model.hypotheses[0].opponent.map(set => ({ ...set, weight: 1, completeness: 'complete' })) }));
         serverArgs = ['--official-training', '--opponents', catalog];
       }
-      closeCoach = await start('server.ts', [...serverArgs, '--port', String(coachPort)], 'Local coach listening');
+      const startCoach = async () => {
+        closeCoach = await start('server.ts', [...serverArgs, '--port', String(coachPort)], 'Local coach listening');
+      };
+      await startCoach();
       browser = await chromium.launchPersistentContext(join(folder, 'profile'), { channel: 'chromium',
         chromiumSandbox: true, headless: true, timeout: 20_000,
         args: ['--disable-extensions-except=' + copied, '--load-extension=' + copied] });
       const move = JSON.parse(await readFile(join(root, 'fixtures', 'move-capture.json'), 'utf8'));
       if (opponentSheet) move.lines.splice(move.lines.findIndex(line => line.startsWith('|turn|')), 0, opponentSheet);
       const preview = training && JSON.parse(await readFile(join(root, 'fixtures', 'preview-capture.json'), 'utf8'));
-      await verifyHostedFixture(browser, move, preview, team, coachOrigin);
+      await verifyHostedFixture(browser, move, preview, team, coachOrigin, {
+        stop: async () => { await closeCoach(); closeCoach = undefined; },
+        start: startCoach,
+      });
     } finally {
       await browser?.close();
       await closeCoach?.();
