@@ -54,8 +54,8 @@ function turnEvidence(lines: string[]) {
   const damage = lines.filter(line => line.startsWith('|-damage|'));
   const direct = damage.filter(line => !line.includes('|[from] '));
   return { moves, entrants, interrupted, megas, samples: damage.length ? 16 : 4,
-    sweepHitIndex: direct.length === 1 && !lines.some(line => line.startsWith('|-hitcount|'))
-      ? lines.indexOf(direct[0]!) : -1 };
+    sweepHits: direct.length <= 2 && !lines.some(line => line.startsWith('|-hitcount|'))
+      ? direct.map(line => lines.indexOf(line)) : [] };
 }
 
 function targetSlot(side: Side, location: number) {
@@ -94,7 +94,8 @@ function historicalChoices(battle: Battle, side: Side, evidence: Extract<ReturnT
 }
 
 export type ReconstructionDiagnostics = { prefix: number; unsupported: number; choices: number; outcomes: number;
-  unknownEvent?: { kind: string; turn: number } };
+  unknownEvent?: { kind: string; turn: number };
+  outcomeMismatch?: { kind: string; turn: number; offset: number } };
 
 export function continueFromObservation(battle: Battle, events: string[], deadline: number, diagnostics?: ReconstructionDiagnostics) {
   const initial = visible(battle);
@@ -127,43 +128,76 @@ export function continueFromObservation(battle: Battle, events: string[], deadli
       }
       const from = state.toJSON();
       for (const a of p1) for (const b of p2) {
-        let sweepSeed: number | undefined;
-        const beforeHit = evidence.sweepHitIndex < 0 ? [] : events.slice(0, offset + evidence.sweepHitIndex);
-        for (let sample = 0; sample < evidence.samples + (sweepSeed === undefined ? 0 : 16); sample++) {
-          if (performance.now() >= deadline) return null;
+        const run = (seed: number, rolls: number[] = []) => {
           const copy = Battle.fromJSON(structuredClone(from));
           // Sample outcomes locally. The match RNG seed is unavailable to the coach.
-          const seed = sample < evidence.samples ? sample : sweepSeed!;
           copy.prng = new PRNG([317 + seed * 2191, 1419 + seed * 131, 97 + seed * 2731, 4051 + seed * 1013]);
-          // Cover each legal damage roll once for a single observed direct hit.
-          // Crit, accuracy, effects, ordering and the resulting log still come from Showdown.
           const original = copy.randomizer;
-          const sweeping = sample >= evidence.samples;
-          if (sweeping) {
-            let first = true;
+          if (rolls.length) {
+            let hit = 0;
             copy.randomizer = function (base: number) {
-              if (!first) return original.call(this, base);
-              first = false;
+              const roll = rolls[hit++];
+              if (roll === undefined) return original.call(this, base);
               this.random(16);
-              return this.trunc(this.trunc(base * (100 - (sample - evidence.samples))) / 100);
+              return this.trunc(this.trunc(base * (100 - roll)) / 100);
             };
           }
           const accepted = (a || b) && (!a || copy.choose('p1', a)) && (!b || copy.choose('p2', b));
-          if (sweeping) delete copy.randomizer;
-          if (!accepted) continue;
-          const projected = visible(copy);
-          if (!sweeping && beforeHit.length && projected.length >= beforeHit.length &&
-              matchesPrefix(projected, beforeHit)) sweepSeed ??= sample;
-          if (projected.length <= offset || !matchesPrefix(events, projected)) {
-            if (diagnostics) diagnostics.outcomes++;
-            continue;
+          if (rolls.length) delete copy.randomizer;
+          return accepted ? { copy, projected: visible(copy) } : null;
+        };
+        const collect = (trial: NonNullable<ReturnType<typeof run>>) => {
+          const { copy, projected } = trial;
+          let matched = offset;
+          while (matched < projected.length && events[matched] === projected[matched]) matched++;
+          if (projected.length <= offset || matched !== projected.length) {
+            if (diagnostics) {
+              diagnostics.outcomes++;
+              const kind = events[matched]?.split('|')[1];
+              if (kind && matched >= offset && matched > (diagnostics.outcomeMismatch?.offset ?? -1)) {
+                const marker = events.slice(0, matched).findLast(line => line.startsWith('|turn|'));
+                diagnostics.outcomeMismatch = { kind, turn: Number(marker?.slice(6) ?? 0), offset: matched };
+              }
+            }
+            return matched;
           }
           const { prng: _rng, log: _log, inputLog: _inputs, ...stateData } = copy.toJSON();
           const key = JSON.stringify(stateData);
           const branch = pending.get(projected.length) ?? new Map<string, Battle>();
           if (!branch.has(key)) branch.set(key, copy);
-          if (branch.size > 12) return null;
           pending.set(projected.length, branch);
+          return branch.size > 12 ? Infinity : matched;
+        };
+        const [first, second] = evidence.sweepHits.map(hit => offset + hit);
+        const seeds: { seed: number; matched: number }[] = [];
+        for (let sample = 0; sample < evidence.samples; sample++) {
+          if (performance.now() >= deadline) return null;
+          const trial = run(sample);
+          if (!trial) continue;
+          const matched = collect(trial);
+          if (matched === Infinity) return null;
+          if (first !== undefined && matched >= first) seeds.push({ seed: sample, matched });
+        }
+        // Keep ordinary accuracy, crits, order and effects. First find rolls
+        // that reach the next observed hit before varying that hit separately.
+        // The entire public prefix must still match.
+        const seed = seeds.sort((a, b) => b.matched - a.matched)[0]?.seed;
+        if (seed === undefined) continue;
+        let secondRolls = 0;
+        for (let roll = 0; roll < 16; roll++) {
+          if (performance.now() >= deadline) return null;
+          const trial = run(seed, [roll]);
+          if (!trial) continue;
+          const matched = collect(trial);
+          if (matched === Infinity) return null;
+          if (second === undefined || matched < second) continue;
+          // A weak hit or a KO can share one public HP value across many
+          // first rolls. Bound second-hit retries per choice pair.
+          for (let next = 0; next < 16 && secondRolls < 64; next++, secondRolls++) {
+            if (performance.now() >= deadline) return null;
+            const two = run(seed, [roll, next]);
+            if (two && collect(two) === Infinity) return null;
+          }
         }
       }
     }

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { Battle } from '../../champions-coach/node_modules/pokemon-showdown/dist/sim/battle.js';
 import { PRNG } from '../../champions-coach/node_modules/pokemon-showdown/dist/sim/prng.js';
 import catalog from '../catalogs/reg-md-doubles.json';
-import { applyStep, modelBattle, recommend, start, type Scenario, type Set } from '../coach';
+import { applyStep, modelBattle, publicLog, recommend, start, type Scenario, type Set } from '../coach';
 import { readObservation } from '../extension/protocol.mjs';
 import { wastesFakeOutOnGhost } from '../move-targets';
 import { continueFromObservation } from '../observed-turns';
@@ -90,3 +90,47 @@ test('fallback selects a legal forced switch even without a reconstructed oppone
   expect(result).toMatchObject({ status: 'preliminary', phase: 'switch' });
   expect(battle.p1.choose(result!.recommendation.protocol)).toBe(true);
 });
+
+test('recovers two direct damage rolls that sixteen ordinary seeds miss', () => {
+  const model = structuredClone(fixturesModel);
+  model.own[0]!.moves[0] = 'Power Gem';
+  model.hypotheses[0]!.opponent[0]!.moves[3] = 'Nasty Plot';
+  model.hypotheses[0]!.opponent[1]!.moves[3] = 'Bulk Up';
+  const initial = start(model.own, model.hypotheses[0]!.opponent, model.side, [1, 2, 3, 4]);
+  applyStep(initial, { p1: 'team 1234', p2: 'team 1234' });
+  const play = (seed: ConstructorParameters<typeof PRNG>[0]) => {
+    const battle = Battle.fromJSON(structuredClone(initial.toJSON()));
+    battle.prng = new PRNG(seed);
+    applyStep(battle, { p1: 'move 1 2, move 1 1', p2: 'move 4, move 4' });
+    const frame = snapshot(battle, model, 2);
+    return readObservation(frame.observation, frame.expected).events;
+  };
+  const tried = new Set(Array.from({ length: 16 }, (_, n) =>
+    play([317 + n * 2191, 1419 + n * 131, 97 + n * 2731, 4051 + n * 1013]).join('\n')));
+  const gap = Array.from({ length: 64 }, (_, n) => play([31, 48, 65, n * 991 % 65536]))
+    .find(events => events.filter(line => line.startsWith('|-damage|')).length === 2 &&
+      !events.some(line => line.startsWith('|-crit|')) && !tried.has(events.join('\n')));
+  expect(gap).toBeDefined();
+  expect(continueFromObservation(initial, gap!, performance.now() + 5_000)?.length).toBeGreaterThan(0);
+  const impossible = gap!.map(line => line.startsWith('|-damage|p2a: ') ? line.replace(/\|\d+\/100[^|]*$/, '|1/100') : line);
+  expect(continueFromObservation(initial, impossible, performance.now() + 5_000)).toEqual([]);
+}, 30_000);
+
+test('tries the other starting ability order when two leads share a Speed stat', () => {
+  const own = structuredClone(fixturesModel.own);
+  const opponent = structuredClone(fixturesModel.hypotheses[0]!.opponent);
+  opponent[1] = structuredClone(own[1]!);
+  const model = { ...fixturesModel, own, hypotheses: [{ id: 'speed-tie', opponent, weight: 1 }] };
+  const opening = (seed: Scenario['seed']) => {
+    const battle = start(own, opponent, 'p1', seed);
+    applyStep(battle, { p1: 'team 2134', p2: 'team 2134' });
+    return battle;
+  };
+  const baseline = opening([1, 2, 3, 4]);
+  const firstAbility = publicLog(baseline).find(line => line.startsWith('|-ability|'));
+  const alternative = Array.from({ length: 16 }, (_, n) => opening([317 + n * 2191, 1419 + n * 131, 97 + n * 2731, 4051 + n * 1013]))
+    .find(state => publicLog(state).find(line => line.startsWith('|-ability|')) !== firstAbility);
+  expect(alternative).toBeDefined();
+  const frame = snapshot(alternative!, model, 2);
+  expect(recommend(model, frame.observation, frame.expected)).toMatchObject({ status: 'complete', modelBasis: 'observed-opening' });
+}, 30_000);

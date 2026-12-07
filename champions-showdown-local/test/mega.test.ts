@@ -5,6 +5,7 @@ import catalog from '../catalogs/reg-md-doubles.json';
 import { applyStep, publicLog, recommend, start, type Model, type ObservationCheckpoint, type Set } from '../coach';
 import { continueFromObservation } from '../observed-turns';
 import { preliminaryMoves } from '../preliminary';
+import { damageHypotheses } from '../damage-hypotheses';
 import { publicProtocol, readObservation, wireObservation } from '../extension/protocol.mjs';
 import { fixturesModel, snapshot } from './fixtures';
 
@@ -44,6 +45,9 @@ test('reconstructs both confirmed Mega Evolutions through turn three using only 
 
   const checkpoint: ObservationCheckpoint = {};
   const turn2 = snapshot(truth, model, 2);
+  const retuned = damageHypotheses(model, readObservation(turn2.observation, turn2.expected));
+  expect(retuned?.hypotheses.length).toBeGreaterThan(0);
+  expect(retuned?.hypotheses.every(hypothesis => hypothesis.opponent[0]!.item === 'Staraptite')).toBe(true);
   const first = recommend(model, turn2.observation, turn2.expected, checkpoint);
   expect(first).toMatchObject({ status: 'complete', modelBasis: 'observed-continuation' });
   truth.prng = new PRNG([317, 1419, 97, 4051]);
@@ -85,4 +89,26 @@ test('an offered Mega is considered in both simulated and preliminary advice, an
   };
   play(true);
   play(false);
+}, 30_000);
+
+test('a fainted own Mega no longer blocks preliminary advice for its replacement', () => {
+  const model = syntheticModel();
+  const foe = model.hypotheses[0]!.opponent;
+  const battle = start(model.own, foe, 'p1', [1, 2, 3, 4]);
+  applyStep(battle, { p1: 'team 1234', p2: 'team 1234' });
+  applyStep(battle, { p1: 'move 4 mega, move 4', p2: 'move 4, move 4' });
+  battle.p1.active[0]!.hp = 1;
+  applyStep(battle, { p1: 'move 3, move 4', p2: 'move 2 1, move 4' });
+  expect(battle.p1.requestState).toBe('switch');
+  applyStep(battle, { p1: 'switch 3, pass' });
+  const { observation, expected } = snapshot(battle, model, 3);
+  const input = readObservation(observation, expected);
+  expect(input.request.side.pokemon.some(mon => mon.details.startsWith('Froslass-Mega') && mon.condition === '0 fnt')).toBe(true);
+  const result = preliminaryMoves(model.own, input, 'Fiktiv rekonstruktionslucka');
+  expect(result?.status).toBe('preliminary');
+  expect(battle.p1.choose(result!.recommendation.protocol)).toBe(true);
+  expect(battle.p1.isChoiceDone()).toBe(true);
+  const wrongStat = structuredClone(input);
+  wrongStat.request.side.pokemon.find(mon => mon.details.startsWith('Froslass-Mega')).stats.spe++;
+  expect(preliminaryMoves(model.own, wrongStat, 'Fiktiv rekonstruktionslucka')).toBeNull();
 }, 30_000);

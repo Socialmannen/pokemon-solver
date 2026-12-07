@@ -34,7 +34,7 @@ Motståndarhypoteserna använder kompletta set för den synliga laguppställning
 
 Öppna lagblad anger motståndarens synliga art, föremål, förmåga, drag och eventuell nature. Coachen jämför de delade uppgifterna med katalogen. Om ett motsvarande set saknas används lagbladet tillsammans med antagna statspoäng från en katalogpost för arten eller en nollfördelning. Den offentliga loggen och den egna begäran verifieras som vanligt.
 
-När en tur har en observerad direkt träff provar rekonstruktionen också samtliga 16 tillåtna skaderullningar för den träffen. Showdowns offentliga HP-rad och din privata begäran måste båda stämma. Meddelandet vid avvikelse skiljer på bland annat startläge, möjliga drag, provade simuleringsutfall och egen begäran.
+Rekonstruktionen provar alternativa öppningsordningar vid Speed ties. För turer med en eller två observerade direkta träffar kan den också prova de tillåtna skaderullningarna med ett begränsat antal omprov. Showdowns offentliga logg och din privata begäran måste båda stämma. Vid avvikelse visas vilken tur och händelsetyp som stoppade den längsta matchningen när motorn har den uppgiften.
 
 När en observerad direktträff motsäger katalogen kan träningsmotorn prova ett begränsat antal hela motståndarset med alternativa föremål, Stat Points och nature. Fysiska attacker kan prövas med Choice Band och specialattacker med Choice Specs. Life Orb prövas separat och dess synliga rekyl ingår i matchningen. Delade lagblad låser avslöjade värden. Showdown måste återskapa den offentliga loggen och den egna exakta begäran innan en ny hypotes används.
 

@@ -158,11 +158,16 @@ function openingBattles(side: Side, own: Set[], opponent: Set[], observation: Ob
   return reserves.flatMap((a, index) => reserves.slice(index + 1).map(b => {
     const yours = 'team ' + ownOrder.map(slot => slot + 1).join('');
     const theirs = 'team ' + [...foeOrder, a, b].map(slot => slot + 1).join('');
-    // This is our simulator seed. There is no match seed in the input.
-    const battle = start(withOwnNames, withFoeNames, side, [1, 2, 3, 4]);
-    applyStep(battle, { [side]: yours, [foe]: theirs });
-    return { battle, reserves: [a, b] };
-  }));
+    // Sample alternative opening orders for Speed ties. Keep one snapshot per
+    // reserve pair and require its whole public opening to match exactly.
+    const seeds: Scenario['seed'][] = [[1, 2, 3, 4], [317, 1419, 97, 4051], [2508, 1550, 2828, 5064], [4699, 1681, 5559, 6077]];
+    for (const seed of seeds) {
+      const battle = start(withOwnNames, withFoeNames, side, seed);
+      applyStep(battle, { [side]: yours, [foe]: theirs });
+      if (equal(publicProtocol(publicLog(battle)), events)) return { battle, reserves: [a, b] };
+    }
+    return null;
+  }).filter(opening => opening !== null));
 }
 
 export function recommend(model: Model, raw: unknown, context: Parameters<typeof readObservation>[1], checkpoint?: ObservationCheckpoint,
@@ -256,10 +261,13 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
     return { status: 'incomplete', reason: 'Matchförloppet överskred budgeten för att verifiera alla scenarier', cutoff };
   }
   if (!compatible.length) {
+    const mismatch = diagnostics.outcomeMismatch;
+    const outcomeReason = 'Inget provat simuleringsutfall matchade det offentliga matchförloppet' +
+      (mismatch ? '. Den längsta matchningen stannade på tur ' + mismatch.turn + ' (' + mismatch.kind + ')' : '');
     const reason = !observedModel ? 'Ingen lokal hypotes matchar den offentliga loggen och din request' :
       ownRequestMismatches ? 'Simuleringen matchade den offentliga loggen men inte din exakta begäran' :
       !openingCandidates && !useCheckpoint ? 'Inget startläge stämde med laguppställningen och den synliga öppningen' :
-      diagnostics.outcomes ? 'Inget provat simuleringsutfall matchade det offentliga matchförloppet' :
+      diagnostics.outcomes ? outcomeReason :
       diagnostics.choices ? 'De observerade dragen kunde inte återskapas med hypotesernas drag och mål' :
       diagnostics.unsupported ? 'Den offentliga loggen innehåller ett förlopp som rekonstruktionen ännu inte stöder' :
       'Den offentliga loggen stämde inte med något av de simulerade startlägena';

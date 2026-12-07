@@ -2,6 +2,7 @@ import { Dex } from '../champions-coach/node_modules/pokemon-showdown/dist/sim/d
 import { formatid, other, start, type Set } from './coach';
 import { ownRequest, readObservation } from './extension/protocol.mjs';
 import { previewOrders, previewProtocol } from '../champions-coach/src/preview';
+import { observedMega } from './observed-turns';
 
 type Observation = ReturnType<typeof readObservation>;
 const dex = Dex.forFormat(formatid);
@@ -49,16 +50,33 @@ export function preliminaryMoves(own: Set[], state: Observation, reason: string)
   const expected = ownRequest(ownPreview[state.side].activeRequest, state.side);
   const known = new Map(expected.side.pokemon.map(mon => [speciesOf(mon.details).id, mon]));
   const field = visibleField(state);
+  // Verify a previously observed Mega even when it has fainted or switched out.
+  for (const [index, event] of state.events.entries()) {
+    const mega = observedMega(event, state.events[index + 1]);
+    if (!mega?.key.startsWith(state.side)) continue;
+    const slot = own.findIndex(set => id(set.species) === id(mega.base) && id(set.item ?? '') === id(mega.item));
+    const pokemon = ownPreview[state.side].pokemon[slot];
+    const form = speciesOf(mega.details);
+    if (!pokemon || !form.isMega || id(pokemon.canMegaEvo ?? '') !== form.id) continue;
+    const seen = state.events.slice(0, index).some(line => {
+      const [, command, actor, details] = line.split('|');
+      return command === 'switch' && actor === mega.actor && details && speciesOf(details).id === id(mega.base);
+    });
+    if (!seen || !pokemon.formeChange(form, pokemon.getItem(), true)) continue;
+    const entry = pokemon.getSwitchRequestData();
+    known.set(form.id, { ...entry, ident: state.side + ': ' + mega.actor.slice(5) });
+  }
   for (const mon of request.side.pokemon) {
     const set = known.get(speciesOf(mon.details).id);
     if (health(mon.condition) === null) return null;
     const species = speciesOf(mon.details);
     const observedForm = [...field].some(([slot, entry]) => slot.startsWith(state.side) &&
       entry.changedForm && entry.ident === mon.ident.slice(4) && speciesOf(entry.details).id === species.id);
-    if (observedForm && expected.side.pokemon.some(candidate => candidate.ident === mon.ident &&
+    if (!species.isMega && observedForm && expected.side.pokemon.some(candidate => candidate.ident === mon.ident &&
         speciesOf(candidate.details).baseSpecies === species.baseSpecies &&
         JSON.stringify(candidate.moves) === JSON.stringify(mon.moves))) continue;
-    if (!set || mon.baseAbility !== set.baseAbility || (mon.item && mon.item !== set.item) ||
+    if (!set || (species.isMega && mon.ident !== set.ident) ||
+        mon.baseAbility !== set.baseAbility || (mon.item && mon.item !== set.item) ||
         JSON.stringify(mon.stats) !== JSON.stringify(set.stats) || JSON.stringify(mon.moves) !== JSON.stringify(set.moves)) return null;
   }
   if (request.mode === 'teampreview') {

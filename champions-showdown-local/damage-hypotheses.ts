@@ -3,6 +3,7 @@ import { TeamValidator } from '../champions-coach/node_modules/pokemon-showdown/
 import { formatid, other, type Model, type Set } from './coach';
 import { readObservation } from './extension/protocol.mjs';
 import { readOpponentSheet } from './training-profile';
+import { observedMega } from './observed-turns';
 
 type Observation = ReturnType<typeof readObservation>;
 type AttackStat = 'atk' | 'spa';
@@ -16,12 +17,20 @@ function damageEvidence(state: Observation) {
   const actorSpecies = new Map<string, string>();
   const hits = new Map<string, AttackStat>();
   const lifeOrb = new Set<string>();
+  const megaItems = new Map<string, string>();
   let attack: { species: string; stat: AttackStat } | undefined;
-  for (const line of state.events) {
+  for (const [index, line] of state.events.entries()) {
     const [, event, actor, value, ...tags] = line.split('|');
     if (['switch', 'drag', 'replace', 'detailschange', '-formechange'].includes(event!) && actor && value) {
       attack = undefined;
-      if (actor.startsWith(foe)) actorSpecies.set(actor, id(value.split(',')[0]!));
+      if (actor.startsWith(foe)) {
+        const mega = observedMega(line, state.events[index + 1]);
+        const form = dex.species.get(value.split(',')[0]!);
+        const species = id(mega?.base ?? (form.isMega && megaItems.has(id(form.baseSpecies)) ? form.baseSpecies : form.name));
+        if (species) actorSpecies.set(actor, species);
+        else actorSpecies.delete(actor);
+        if (mega) megaItems.set(species, mega.item);
+      }
     }
     if (event === '-transform' && actor) actorSpecies.delete(actor);
     if (event === 'swap') actorSpecies.clear();
@@ -47,7 +56,7 @@ function damageEvidence(state: Observation) {
       if (species) lifeOrb.add(species);
     }
   }
-  return { hits: [...hits].reverse(), lifeOrb };
+  return { hits: [...hits].reverse(), lifeOrb, megaItems };
 }
 
 function strongerSet(set: Set, stat: AttackStat, amount: number, nature: string): Set {
@@ -64,7 +73,7 @@ function strongerSet(set: Set, stat: AttackStat, amount: number, nature: string)
 }
 
 export function damageHypotheses(model: Model, state: Observation): Model | null {
-  const { hits, lifeOrb } = damageEvidence(state);
+  const { hits, lifeOrb, megaItems } = damageEvidence(state);
   if (!hits.length) return null;
   const sheet = new Map(readOpponentSheet(state)?.map(set => [id(set.species), set]));
   const hypotheses: Model['hypotheses'] = [];
@@ -75,7 +84,8 @@ export function damageHypotheses(model: Model, state: Observation): Model | null
       const original = hypothesis.opponent.find(set => id(set.species) === species);
       if (!original) continue;
       const boostingNature = revealed?.nature || (stat === 'atk' ? 'Adamant' : 'Modest');
-      const items = revealed ? [revealed.item ?? ''] : lifeOrb.has(species) ? ['Life Orb'] :
+      const megaItem = megaItems.get(species);
+      const items = revealed ? [revealed.item ?? ''] : megaItem ? [megaItem] : lifeOrb.has(species) ? ['Life Orb'] :
         [...new Set([stat === 'atk' ? 'Choice Band' : 'Choice Specs', original.item ?? '', 'Life Orb'])];
       const alternatives = items.flatMap(item => {
         const base = { ...original, item };
