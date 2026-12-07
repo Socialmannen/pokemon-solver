@@ -61,6 +61,45 @@ export async function savedTeams(storage) {
   return (await storage.get(key))[key] ?? [];
 }
 
+// Reads only candidate teams for this decision, from the client's own Teambuilder.
+export function readBattleTeams(host, format, roomId, side, requestId, roster) {
+  if (location.origin !== host || roster.length !== 6) return [];
+  const modern = globalThis.PS?.room;
+  const app = globalThis.app;
+  const room = modern ?? (app?.curSideRoom?.id === roomId ? app.curSideRoom : app?.curRoom);
+  if (room?.id !== roomId || room.request?.side?.id !== side || room.request.rqid !== requestId) return [];
+  const source = globalThis.PS?.teams?.list ?? globalThis.Storage?.teams;
+  if (!Array.isArray(source)) return [];
+  const normalize = value => value.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const packed = new Set();
+  for (const entry of source) {
+    const team = entry?.packedTeam ?? entry?.team;
+    if (entry?.format !== format || typeof team !== 'string' || team.length > 16_000) continue;
+    const sets = team.split(']');
+    if (sets.length !== 6 || !sets.every((set, index) => {
+      const [name, species] = set.split('|');
+      return normalize(species || name) === roster[index];
+    })) continue;
+    packed.add(team);
+    if (packed.size > 24) break;
+  }
+  return [...packed];
+}
+
+export async function activeBattleTeams(tabs, scripting, capture) {
+  const { input, tabId, documentId } = capture;
+  const roster = input.lines.flatMap(line => {
+    const [, event, side, details] = line.split('|');
+    return event === 'poke' && side === input.side && details ? [id(details.split(',')[0])] : [];
+  });
+  if (roster.length !== 6) return [];
+  // Compare exact stats, item and ability on the server with the pinned Dex.
+  const [frame] = await scripting.executeScript({ target: { tabId, documentIds: [documentId] }, world: 'MAIN',
+    func: readBattleTeams, args: [officialPlayOrigin, officialFormatId, input.source.room, input.side, input.cutoff.requestId, roster] });
+  const [current] = await tabs.query({ active: true, currentWindow: true });
+  return current?.id === tabId && frame?.documentId === documentId ? frame.result ?? [] : [];
+}
+
 export function matchSavedTeam(teams, input, chosen = '') {
   const own = input.lines.flatMap(line => {
     const [, event, side, details] = line.split('|');

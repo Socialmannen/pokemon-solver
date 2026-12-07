@@ -29,18 +29,18 @@ export function requestInspection(input, fetcher = fetch) {
   return postObservation('/inspect', input, fetcher);
 }
 
-export async function requestTrainingAdvice(input, confirmed, fetcher = fetch, savedTeam) {
+export async function requestTrainingAdvice(input, confirmed, fetcher = fetch, savedTeam, siteTeams) {
   if (confirmed !== true || input?.source?.capture !== officialCapture) {
     throw new Error('Bekräfta träning med införstådd motståndare från en officiell matchflik.');
   }
-  return postObservation('/training', input, fetcher, true, savedTeam);
+  return postObservation('/training', input, fetcher, true, savedTeam, siteTeams);
 }
 
-async function postObservation(path, input, fetcher, trainingConfirmed, savedTeam) {
+async function postObservation(path, input, fetcher, trainingConfirmed, savedTeam, siteTeams) {
   const expected = { room: input?.source?.room, tab: input?.source?.tab, capture: input?.source?.capture,
     side: input?.side, turn: input?.cutoff?.turn, through: input?.cutoff?.through, requestId: input?.own?.requestId };
   const observation = wireObservation(input, expected);
-  const body = JSON.stringify({ expected, observation, trainingConfirmed, savedTeam });
+  const body = JSON.stringify({ expected, observation, trainingConfirmed, savedTeam, siteTeams });
   let response;
   try {
     response = await fetcher(origin + path, {
@@ -138,7 +138,7 @@ export async function activeStandardClient(tabs, scripting, hosted = false) {
   const { input } = opened;
   const key = decisionKey({ tabId: tab.id, documentId: opened.documentId, room: input.source.room, side: input.side,
     turn: input.cutoff.turn, requestId: input.cutoff.requestId, phase: input.own.request.mode });
-  return { input, key, verify: async () => {
+  return { input, key, tabId: tab.id, documentId: opened.documentId, verify: async () => {
     const current = await read();
     if (current.documentId !== opened.documentId || JSON.stringify(current.input) !== JSON.stringify(opened.input)) {
       throw new Error('Showdown-beslutet ändrades under analysen');

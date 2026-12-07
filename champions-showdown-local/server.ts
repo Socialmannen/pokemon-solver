@@ -1,7 +1,7 @@
 import { recommend, type Model, type ObservationCheckpoint } from './coach';
 import { openLocalRoom } from './local-room';
 import { officialCapture, officialFormatId, readObservation, wireObservation } from './extension/protocol.mjs';
-import { importTrainingTeam, MissingOpponentHypotheses, readOpponentSheet, trainingCatalog, trainingModel } from './training-profile';
+import { importTrainingTeam, MissingOpponentHypotheses, readOpponentSheet, teamFromSite, trainingCatalog, trainingModel } from './training-profile';
 import { preliminaryMoves } from './preliminary';
 import { flagValue, resolveServerArgs } from './server-settings';
 import { damageHypotheses } from './damage-hypotheses';
@@ -31,6 +31,7 @@ let currentTrainingModel: Model | undefined;
 let adaptedTrainingModel: Model | undefined;
 let currentPreview: string | undefined;
 let currentTeam: string | undefined;
+let verifiedSiteTeam: { room: string; side: Model['side']; preview: string; match: Exclude<ReturnType<typeof teamFromSite>, string | null> } | undefined;
 const checkpoint: ObservationCheckpoint = {};
 const capturePath = value('--capture');
 const saved = capturePath ? await Bun.file(capturePath).json() : null;
@@ -89,9 +90,6 @@ const server = Bun.serve({ hostname, port, maxRequestBodySize: 2 * 1024 * 1024, 
         opponentSheet: readOpponentSheet(state)?.map(({ species, item, ability, moves, nature }) =>
           ({ species, item, ability, moves, nature })) ?? null });
       const importedTeam = typeof body.savedTeam === 'string' && body.savedTeam.length <= 16_000 ? body.savedTeam : undefined;
-      if (!model && !own && !importedTeam) {
-        return reply({ error: 'Spara ditt lag från Showdown Teambuilder i tillägget eller starta motorn med --team team.txt.' }, 409);
-      }
       if (model && (model.own?.length !== 6 || !model.hypotheses?.length)) {
         return reply({ error: 'Fyll i egna sex exakta set och minst en komplett motståndarhypotes i training-model.json.' }, 409);
       }
@@ -99,11 +97,27 @@ const server = Bun.serve({ hostname, port, maxRequestBodySize: 2 * 1024 * 1024, 
           model.source.capture !== officialCapture || model.side !== state.side)) {
         return reply({ error: 'Ange rummet och spelarsidan från Läs officiellt matchläge i träningsmodellen. Sätt tab och capture till official-client.' }, 409);
       }
-      const selectedTeam = importedTeam ? importTrainingTeam(importedTeam) : own;
+      const roster = state.events.filter(line => line.startsWith('|poke|' + state.side + '|')).join('\n');
+      const sitePacks = Array.isArray(body.siteTeams) && body.siteTeams.length <= 24
+        ? body.siteTeams.filter((pack): pack is string => typeof pack === 'string' && pack.length <= 16_000) : [];
+      const known = verifiedSiteTeam;
+      const sameBattle = known && state.source.room === known.room && state.side === known.side && roster === known.preview;
+      const site = !model && !importedTeam ? sameBattle && state.request.mode !== 'teampreview'
+        ? known.match : teamFromSite(sitePacks, state) : null;
+      if (site && site !== 'ambiguous') {
+        verifiedSiteTeam = { room: state.source.room, side: state.side, preview: roster, match: site };
+      }
+      const selectedTeam = importedTeam ? importTrainingTeam(importedTeam) : (site && site !== 'ambiguous' ? site.team : own);
+      if (!model && !selectedTeam) {
+        return reply({ error: site === 'ambiguous'
+          ? 'Flera lag på Showdown matchar de synliga värdena. Spara ditt lag från Teambuilder och välj rätt lag i panelen.'
+          : 'Inget lag på Showdown matchar din begäran exakt. Spara ditt lag från Showdown Teambuilder i tillägget eller starta motorn med --team team.txt.' }, 409);
+      }
+      const selectedKey = importedTeam ?? (site && site !== 'ambiguous' ? site.packed : undefined);
       if (!model && catalog) {
         const preview = state.events.filter(line => line.startsWith('|poke|')).join('\n') + '\n' + (state.opponentSheet ?? '');
         if (currentTrainingModel?.source.room !== state.source.room || currentTrainingModel.side !== state.side ||
-            currentPreview !== preview || currentTeam !== importedTeam) {
+            currentPreview !== preview || currentTeam !== selectedKey) {
           try {
             currentTrainingModel = trainingModel(selectedTeam!, catalog, state);
           } catch (error) {
@@ -114,7 +128,7 @@ const server = Bun.serve({ hostname, port, maxRequestBodySize: 2 * 1024 * 1024, 
             throw error;
           }
           currentPreview = preview;
-          currentTeam = importedTeam;
+          currentTeam = selectedKey;
           adaptedTrainingModel = undefined;
         }
       }
@@ -152,6 +166,7 @@ const server = Bun.serve({ hostname, port, maxRequestBodySize: 2 * 1024 * 1024, 
       const reason = result.status === 'unmatched' ? result.reason +
         '. Inget preliminärt val kunde verifieras för den här begäran.' : undefined;
       return reply({ ...result, ...(reason ? { reason } : {}),
+        ...(site && site !== 'ambiguous' ? { ownTeamSource: 'showdown-teambuilder' } : {}),
         hypothesisSource: model ? 'configured-model' : updated ? 'damage-adjusted' : state.opponentSheet ? 'open-team-sheet' :
           catalogPath ? 'local-set-catalog' : 'bundled-assumptions' });
     }

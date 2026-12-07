@@ -12,8 +12,10 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
     const fixture = { id, connected: true, side: { id: capture.side }, choices: { choices: [] },
       request: { ...capture.own.request, rqid: 19, opponent: 'PRIVATE_SET' },
       battle: { stepQueue: capture.lines, currentStep: capture.lines.length, ended: false } };
-    return '<script>globalThis.PS = {connection: {connected: true}, room: ' +
-      JSON.stringify(fixture).replace(/</g, '\\u003c') + '};</script>';
+    const list = team ? [{ format: 'gen9championsvgc2026regmd', packedTeam: team }] : [];
+    return '<script>globalThis.PS = ' + JSON.stringify({
+      connection: { connected: true }, room: fixture, teams: { list },
+    }).replace(/</g, '\\u003c') + ';</script>';
   };
   let requestedReplay = 0;
   await browser.route(/^https?:/, async route => {
@@ -61,10 +63,13 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
     await page.bringToFront();
     await contextAction('Spara Teambuilder-lag');
     await popup.waitForFunction(() => document.querySelector('#result').textContent.startsWith('1 lag har sparats'));
+    await popup.evaluate(() => chrome.storage.local.clear());
   }
   await page.goto(official);
   await page.bringToFront();
   await popup.waitForFunction(() => document.querySelector('#decision-status').textContent === 'Dragval · tur 1');
+  await popup.waitForFunction(() => !document.querySelector('#own-roster').hidden);
+  assert.equal(trainingRequests, 0);
   const inspected = popup.waitForRequest(request => request.url() === coachOrigin + '/inspect');
   await contextAction('Läs matchläge');
   const input = (await inspected).postDataJSON();
@@ -127,6 +132,8 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
     const first = await advice();
     assert.equal(first.status, 'complete', first.reason ?? first.error);
     assert.equal(first.phase, 'teampreview');
+    assert.equal(first.ownTeamSource, 'showdown-teambuilder');
+    assert.match(await popup.locator('#own-roster-stats').textContent(), /HP \d+\/\d+.*Atk \d+.*Spe \d+/);
     assert.match(first.recommendation.protocol, /^team [1-6]{4}$/);
     await current();
 
@@ -138,6 +145,7 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
     assert.equal(output.phase, 'move');
     assert.equal(output.modelBasis, 'observed-opening');
     assert.equal(output.hypothesisSource, 'open-team-sheet');
+    assert.equal(output.ownTeamSource, 'showdown-teambuilder');
     assert.equal(output.recommendation.protocol.split(', ').length, 2);
     await current();
     assert.ok((await popup.locator('#result').textContent()).includes(output.recommendation.label));

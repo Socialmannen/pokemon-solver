@@ -3,12 +3,14 @@ import { publicProtocol } from './protocol.mjs';
 import { activeCapture, activeDecisionStatus, activeStandardClient, decisionKey, requestAdvice, requestInspection,
   requestTrainingAdvice } from './transport.mjs';
 import { activeOfficialReplay } from './official-replay.mjs';
-import { activeContext, matchSavedTeam, saveTeambuilder, savedTeams } from './page-context.mjs';
+import { activeBattleTeams, activeContext, matchSavedTeam, saveTeambuilder, savedTeams } from './page-context.mjs';
 
 const result = document.querySelector('#result');
 const statusLine = document.querySelector('#decision-status');
 const solve = document.querySelector('#solve');
 const history = document.querySelector('#previous');
+const rosterPanel = document.querySelector('#own-roster');
+const rosterStats = document.querySelector('#own-roster-stats');
 const { id: windowId } = await chrome.windows.getCurrent();
 const tabs = {
   query: () => chrome.tabs.query({ active: true, windowId }),
@@ -21,13 +23,30 @@ let displayedStatus;
 let activeKind;
 let activeTabId;
 let markerInFlight = false;
+let rosterKey;
+
+function showOwnTeam(input) {
+  const pokemon = input?.own?.request?.side?.pokemon;
+  rosterPanel.hidden = !pokemon?.length;
+  rosterStats.textContent = pokemon?.map(mon => {
+    const stats = ['atk', 'def', 'spa', 'spd', 'spe'].map((key, index) =>
+      ['Atk', 'Def', 'SpA', 'SpD', 'Spe'][index] + ' ' + (mon.stats?.[key] ?? '?'));
+    const item = mon.item === '' ? 'inget föremål' : mon.item ?? 'föremål okänt';
+    const hp = mon.condition === '0 fnt' ? 'KO' : 'HP ' + (mon.condition ?? '?');
+    return [mon.details.split(',')[0] + ' · ' + item, [hp, ...stats].join(' · ')].join('\n');
+  }).join('\n\n') ?? '';
+}
+
 const training = trainingSession({
   read: () => activeStandardClient(tabs, chrome.scripting, true),
-  requestAdvice: async ({ input, verify }, team, signal, authorize) => {
-    const saved = matchSavedTeam(await savedTeams(chrome.storage.local), input, team);
+  requestAdvice: async (capture, team, signal, authorize) => {
+    const { input, verify } = capture;
+    const site = team ? [] : await activeBattleTeams(tabs, chrome.scripting, capture).catch(() => []);
+    const saved = site.length ? undefined : matchSavedTeam(await savedTeams(chrome.storage.local), input, team);
     await verify();
     if (!authorize()) return null;
-    return requestTrainingAdvice(input, true, (url, options) => fetch(url, { ...options, signal }), saved);
+    showOwnTeam(input);
+    return requestTrainingAdvice(input, true, (url, options) => fetch(url, { ...options, signal }), saved, site);
   },
   write: report => result.textContent = typeof report === 'string' ? report : reportText(report),
   render: ({ running, previous }) => {
@@ -44,6 +63,8 @@ function invalidate(suspend = false) {
   if (result.textContent) result.textContent = 'Beslutspunkten är inaktuell eller stängd.';
   ++generation;
   displayedStatus = undefined;
+  rosterKey = undefined;
+  showOwnTeam();
   if (!statusLine.hidden) statusLine.textContent = 'Kontrollerar aktuellt val.';
   if (suspend) training.suspend();
   else training.clear();
@@ -129,6 +150,7 @@ const inspect = () => show(async token => {
   watch(token, verify);
   const report = await requestInspection(input);
   await verify();
+  if (token === generation) showOwnTeam(input);
   const phase = phases[report.phase];
   const sheet = report.opponentSheet?.map(set => [set.species, set.item, set.ability, set.nature, set.moves.join(', ')]
     .filter(Boolean).join(' · ')).join('\n');
@@ -188,6 +210,10 @@ async function updateDecisionStatus() {
     const status = await activeDecisionStatus(tabs, chrome.scripting, activeKind === 'official').catch(() => null);
     if (stamp !== contextGeneration) return;
     const key = decisionKey(status);
+    if (decisionKey(displayedStatus) !== key) {
+      rosterKey = undefined;
+      showOwnTeam();
+    }
     displayedStatus = status;
     const explanation = {
       choice: 'Val påbörjat eller skickat. Väntar på nästa beslut.',
@@ -204,6 +230,13 @@ async function updateDecisionStatus() {
       'Väntar på ett eget val i den aktiva matchfliken.';
     if (!training.running) solve.disabled = !key || activeKind !== 'official';
     if (activeKind === 'official') await training.observe(status, statusLine.textContent);
+    if (activeKind === 'official' && key && rosterKey !== key) {
+      const capture = await activeStandardClient(tabs, chrome.scripting, true).catch(() => null);
+      if (stamp === contextGeneration && capture?.key === key) {
+        rosterKey = key;
+        showOwnTeam(capture.input);
+      }
+    }
   } finally {
     markerInFlight = false;
   }

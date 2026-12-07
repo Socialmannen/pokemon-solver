@@ -2,7 +2,7 @@ import { Teams } from '../champions-coach/node_modules/pokemon-showdown/dist/sim
 import { TeamValidator } from '../champions-coach/node_modules/pokemon-showdown/dist/sim/team-validator.js';
 import pool from '../champions-coach/examples/self-play-pool.json';
 import bundledCatalog from './catalogs/reg-md-doubles.json';
-import { formatid, other, revision, type Model, type Set } from './coach';
+import { formatid, other, revision, start, type Model, type Set } from './coach';
 import { format, readObservation, version } from './extension/protocol.mjs';
 
 type Observation = ReturnType<typeof readObservation>;
@@ -26,6 +26,51 @@ export function importTrainingTeam(text: string): Set[] {
     throw new Error('Lagimporten är inte ett giltigt Reg M-D-lag. Kontrollera drag, nature och statspoäng.');
   }
   return own;
+}
+
+function previewRoster(state: Observation, side: Model['side']) {
+  return state.events.flatMap(line => {
+    const [, event, player, details] = line.split('|');
+    return event === 'poke' && player === side && details ? [details.split(',')[0]!] : [];
+  });
+}
+
+export function teamFromSite(packs: string[], state: Observation) {
+  const roster = previewRoster(state, state.side).map(id);
+  const observed = state.request?.side.pokemon;
+  const preview = state.request?.mode === 'teampreview';
+  if (roster.length !== 6 || !observed || observed.length !== (preview ? 6 : 4)) return null;
+  const changed = new Set(state.events.flatMap(line => {
+    const [, event, actor] = line.split('|');
+    return actor?.startsWith(state.side) && ['-item', '-enditem'].includes(event!) ? [actor.slice(5)] : [];
+  }));
+  const matches = [];
+  for (const packed of new Set(packs)) {
+    let team: Set[];
+    try { team = importTrainingTeam(packed); } catch { continue; }
+    if (team.some((set, index) => id(set.species) !== roster[index])) continue;
+    const battle = start(team, team, state.side, [1, 2, 3, 4]);
+    const data = battle[state.side].getRequestData().pokemon;
+    const found = new Set<number>();
+    const same = observed.every(mon => {
+      const species = id(mon.details.split(',')[0]!);
+      const index = roster.indexOf(species);
+      const before = data[index];
+      if (!before || found.has(index)) return false;
+      found.add(index);
+      const max = /^(?:\d+)\/(\d+)/.exec(mon.condition)?.[1];
+      const originalMax = /^(?:\d+)\/(\d+)/.exec(before.condition)?.[1];
+      return (!max ? !preview && mon.condition === '0 fnt' : max === originalMax) &&
+        typeof mon.item === 'string' && (changed.has(mon.ident.slice(4)) || id(mon.item) === id(before.item)) &&
+        id(mon.baseAbility ?? '') === id(before.baseAbility) &&
+        Array.isArray(mon.moves) && mon.moves.map(id).join(',') === before.moves.map(id).join(',') &&
+        ['atk', 'def', 'spa', 'spd', 'spe'].every(stat => Number.isSafeInteger(mon.stats?.[stat]) &&
+          mon.stats[stat] === before.stats[stat as keyof typeof before.stats]);
+    });
+    if (same) matches.push({ team, packed });
+    if (matches.length > 1) return 'ambiguous';
+  }
+  return matches[0] ?? null;
 }
 
 export function readOpponentSheet(state: Observation): Set[] | null {
@@ -68,15 +113,11 @@ export function trainingCatalog(input?: { format: string; opponentSets: CatalogS
 }
 
 export function trainingModel(own: Set[], catalog: ReturnType<typeof trainingCatalog>, state: Observation): Model {
-  const visible = (side: Model['side']) => state.events.flatMap(line => {
-    const [, event, player, details] = line.split('|');
-    return event === 'poke' && player === side && details ? [details.split(',')[0]!] : [];
-  });
-  const ownPreview = visible(state.side);
+  const ownPreview = previewRoster(state, state.side);
   if (ownPreview.length !== 6 || ownPreview.some((name, index) => id(name) !== id(own[index]!.species))) {
     throw new Error('Det importerade laget måste matcha dina sex Pokémon och deras ordning i lagförhandsvisningen.');
   }
-  const foePreview = visible(other(state.side));
+  const foePreview = previewRoster(state, other(state.side));
   if (foePreview.length !== 6 || new Set(foePreview.map(id)).size !== 6) {
     throw new Error('Hela motståndarens lagförhandsvisning behöver synas i matchloggen.');
   }
