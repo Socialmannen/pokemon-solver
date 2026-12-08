@@ -1,7 +1,7 @@
 import { trainingSession, trainingStatusText } from './training-session.mjs';
 import { publicProtocol } from './protocol.mjs';
 import { activeCapture, activeDecisionStatus, activeStandardClient, decisionKey, requestAdvice, requestInspection,
-  requestTrainingAdvice } from './transport.mjs';
+  requestTrainingAdvice, saveTrainingMatch } from './transport.mjs';
 import { activeOfficialReplay } from './official-replay.mjs';
 import { activeBattleTeams, activeContext, matchSavedTeam, saveTeambuilder, savedTeams } from './page-context.mjs';
 
@@ -57,7 +57,9 @@ function showOwnTeam(input) {
   }).join('\n\n') ?? '';
 }
 
+const structuredBot = document.querySelector('#structured-bot');
 const training = trainingSession({
+  saveMatch: saveTrainingMatch,
   read: () => activeStandardClient(tabs, chrome.scripting, true, training.playback),
   requestAdvice: async (capture, team, signal, authorize, updates) => {
     const { input, verify } = capture;
@@ -122,6 +124,7 @@ function reportText(report) {
       report.analysisOngoing ? 'Analysen fortsätter i bakgrunden.' : '',
       report.modelBasis === 'observed-opening' ? 'Tur ett utifrån synlig öppning. Motståndarens set och reserver är hypoteser.' : '',
       report.modelBasis === 'observed-continuation' ? 'Bygger på den offentliga matchloggen. Motståndarens set och reserver är hypoteser.' : '',
+      report.structuredPolicy ? 'Ligans policy · generation ' + report.neuralGeneration :
       !report.probability && report.neuralGeneration ? 'Värdenät generation ' + report.neuralGeneration +
         ' · förväntat nätvärde ' + recommendation.value.toFixed(2) : '',
       recommendation.lottery ? 'Förväntat positionsvärde ' + recommendation.heuristic.toFixed(2) +
@@ -327,7 +330,7 @@ async function startTraining(playAutomatically) {
   if (stamp !== contextGeneration || decisionKey(status) !== shown || training.running || (playAutomatically && !status?.autoplayEligible)) return;
   stopWatching?.();
   ++generation;
-  training.start(status, teams.value, playAutomatically);
+  training.start(status, teams.value, playAutomatically, structuredBot.checked);
 }
 solve.addEventListener('click', () => void startTraining(false));
 autoplay.addEventListener('click', () => void startTraining(true));

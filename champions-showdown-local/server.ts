@@ -8,6 +8,7 @@ import { damageHypotheses } from './damage-hypotheses';
 import { logDecision } from './decision-log';
 import { backgroundTraining } from './training-stream';
 import { loadNeuralAdvice } from './neural-advice';
+import { structuredCoach } from './structured-coach';
 import { loadObservedSets } from '../champions-coach/src/observed-sets';
 import { loadSmogonPriors } from '../champions-coach/src/smogon-priors';
 
@@ -31,7 +32,7 @@ if (inspectOnly ? modelPath || teamPath || catalogPath || officialTraining ||
 }
 const model = modelPath ? await Bun.file(modelPath).json() as Model : null;
 const own = teamPath ? importTrainingTeam(await Bun.file(teamPath).text()) : null;
-const smogon = officialTraining && !model && !catalogPath ? await loadSmogonPriors() : undefined;
+const smogon = officialTraining && !model && (!catalogPath || Bun.env.CHAMPIONS_STRUCTURED_RUN) ? await loadSmogonPriors() : undefined;
 const observed = officialTraining && !model && !catalogPath && !smogon ? await loadObservedSets() : undefined;
 const catalog = officialTraining && !model ?
   trainingCatalog(catalogPath ? await Bun.file(catalogPath).json() : smogon, observed?.opponentSets) : null;
@@ -39,13 +40,13 @@ const catalogSource = catalogPath ? 'local-set-catalog' : smogon ?
   (smogon.dataSource.sourceFormat === smogon.dataSource.targetFormat ? 'smogon-marginals' : 'smogon-regmc-proxy') :
   observed ? 'pokepaste-frequencies' : 'bundled-assumptions';
 let neuralAdvice: ReturnType<typeof loadNeuralAdvice> | undefined;
-let currentTrainingModel: Model | undefined;
-let adaptedTrainingModel: Model | undefined;
-let currentPreview: string | undefined;
-let currentTeam: string | undefined;
-let verifiedSiteTeam: { room: string; side: Model['side']; preview: string; match: Exclude<ReturnType<typeof teamFromSite>, string | null> } | undefined;
+const structured = Bun.env.CHAMPIONS_STRUCTURED_RUN && officialTraining
+  ? structuredCoach(Bun.env.CHAMPIONS_STRUCTURED_RUN, Bun.env.CHAMPIONS_STRUCTURED_PYTHON ?? 'python') : undefined;
+type MatchContext = { currentTrainingModel?: Model; adaptedTrainingModel?: Model; currentPreview?: string; currentTeam?: string;
+  verifiedSiteTeam?: { room: string; side: Model['side']; preview: string; match: Exclude<ReturnType<typeof teamFromSite>, string | null> };
+  probabilityCheckpoint?: { model: Model; state: PortableCheckpoint }; checkpoint: ObservationCheckpoint };
+const contexts = new Map<string, MatchContext>();
 const checkpoint: ObservationCheckpoint = {};
-let probabilityCheckpoint: { model: Model; state: PortableCheckpoint } | undefined;
 const capturePath = value('--capture');
 const saved = capturePath ? await Bun.file(capturePath).json() : null;
 const capture = saved && model ? wireObservation(saved, { ...model.source, side: model.side, ...saved.cutoff,
@@ -80,12 +81,15 @@ const server = Bun.serve({ hostname, port, maxRequestBodySize: 2 * 1024 * 1024, 
       });
     }
   }
-  if (request.method !== 'POST' || !['/recommend', '/inspect', '/training'].includes(url.pathname)) return new Response(null, { status: 404 });
+  if (request.method !== 'POST' || !['/recommend', '/inspect', '/training', '/match-result'].includes(url.pathname)) return new Response(null, { status: 404 });
   const origin = request.headers.get('Origin');
   if ((origin && !/^chrome-extension:\/\/[a-p]{32}$/.test(origin)) ||
       !request.headers.get('Content-Type')?.startsWith('application/json')) return reply({ error: 'Endast lokal tilläggsklient' }, 403);
   try {
     const body = await request.json();
+    if (url.pathname === '/match-result') {
+      return structured?.collect(body) ? reply({ saved: true }) : reply({ error: 'Ingen verifierad match att spara' }, 409);
+    }
     const official = body.expected?.capture === officialCapture || body.observation?.source?.capture === officialCapture;
     if (url.pathname === '/inspect' || url.pathname === '/training') {
       if (url.pathname === '/training' && !officialTraining) {
@@ -102,11 +106,18 @@ const server = Bun.serve({ hostname, port, maxRequestBodySize: 2 * 1024 * 1024, 
         room: state.source.room, side: state.side, visibleEvents: state.events.length,
         opponentSheet: readOpponentSheet(state)?.map(({ species, item, ability, moves, nature }) =>
           ({ species, item, ability, moves, nature })) ?? null });
-      const probability = probabilityAnalysis && body.evaluation !== 'legacy';
+      const structuredMode = body.evaluation === 'structured';
+      if (structuredMode && (!structured || !smogon)) return reply({ error: 'Den strukturerade ligan är inte tillgänglig.' }, 409);
+      const contextKey = JSON.stringify([state.source.room, state.side, structuredMode ? body.session : null]);
+      const session = contexts.get(contextKey) ?? { checkpoint: {} };
+      contexts.delete(contextKey);
+      contexts.set(contextKey, session);
+      if (contexts.size > 32) contexts.delete(contexts.keys().next().value!);
+      const probability = !structuredMode && probabilityAnalysis && body.evaluation !== 'legacy';
       if (probability && request.headers.get('Accept') !== 'application/x-ndjson') {
         return reply({ error: 'Sannolikhetsanalysen kräver strömmande NDJSON.' }, 406);
       }
-      const useNeural = body.evaluation !== 'legacy';
+      const useNeural = !structuredMode && body.evaluation !== 'legacy';
       const neural = useNeural ? await (neuralAdvice ??= loadNeuralAdvice()).catch(() => undefined) : undefined;
       if (useNeural && !neural) return reply({ error: 'Det lokala värdenätet saknas eller matchar inte träningsunderlaget.' }, 409);
       const importedTeam = typeof body.savedTeam === 'string' && body.savedTeam.length <= 16_000 ? body.savedTeam : undefined;
@@ -120,12 +131,12 @@ const server = Bun.serve({ hostname, port, maxRequestBodySize: 2 * 1024 * 1024, 
       const roster = state.events.filter(line => line.startsWith('|poke|' + state.side + '|')).join('\n');
       const sitePacks = Array.isArray(body.siteTeams) && body.siteTeams.length <= 24
         ? body.siteTeams.filter((pack): pack is string => typeof pack === 'string' && pack.length <= 16_000) : [];
-      const known = verifiedSiteTeam;
+      const known = session.verifiedSiteTeam;
       const sameBattle = known && state.source.room === known.room && state.side === known.side && roster === known.preview;
       const site = !model && !importedTeam ? sameBattle && state.request.mode !== 'teampreview'
         ? known.match : teamFromSite(sitePacks, state) : null;
       if (site && site !== 'ambiguous') {
-        verifiedSiteTeam = { room: state.source.room, side: state.side, preview: roster, match: site };
+        session.verifiedSiteTeam = { room: state.source.room, side: state.side, preview: roster, match: site };
       }
       const selectedTeam = importedTeam ? importTrainingTeam(importedTeam) : (site && site !== 'ambiguous' ? site.team : own);
       if (!model && !selectedTeam) {
@@ -142,20 +153,20 @@ const server = Bun.serve({ hostname, port, maxRequestBodySize: 2 * 1024 * 1024, 
       };
       if (!model && catalog) {
         const preview = state.events.filter(line => line.startsWith('|poke|')).join('\n') + '\n' + (state.opponentSheet ?? '');
-        if (currentTrainingModel?.source.room !== state.source.room || currentTrainingModel.side !== state.side ||
-            currentPreview !== preview || currentTeam !== selectedKey) {
+        if (session.currentTrainingModel?.source.room !== state.source.room || session.currentTrainingModel.side !== state.side ||
+            session.currentPreview !== preview || session.currentTeam !== selectedKey) {
           try {
-            currentTrainingModel = trainingModel(selectedTeam!, catalog, state);
+            session.currentTrainingModel = trainingModel(selectedTeam!, catalog, state);
           } catch (error) {
-            if (!neural && error instanceof MissingOpponentHypotheses && selectedTeam) {
+            if (!structuredMode && !neural && error instanceof MissingOpponentHypotheses && selectedTeam) {
               const preliminary = preliminaryMoves(selectedTeam, state, error.message);
               if (preliminary) return reply(preliminary);
             }
             throw error;
           }
-          currentPreview = preview;
-          currentTeam = selectedKey;
-          adaptedTrainingModel = undefined;
+          session.currentPreview = preview;
+          session.currentTeam = selectedKey;
+          session.adaptedTrainingModel = undefined;
         }
       }
       if (request.headers.get('Accept') === 'application/x-ndjson') {
@@ -164,37 +175,40 @@ const server = Bun.serve({ hostname, port, maxRequestBodySize: 2 * 1024 * 1024, 
           hypothesisSource: model ? 'configured-model' : state.opponentSheet ? 'open-team-sheet' :
             catalogSource,
         };
-        const candidate = model ?? adaptedTrainingModel ?? currentTrainingModel!;
-        const cached = probability && probabilityCheckpoint?.model === candidate ? probabilityCheckpoint.state : undefined;
+        const candidate = model ?? session.adaptedTrainingModel ?? session.currentTrainingModel!;
+        if (structuredMode) return structured!.advise({ model: candidate, observation: body.observation,
+          expected: body.expected, priors: smogon!.opponentSets }, source, body.session, request.signal);
+        const cached = probability && session.probabilityCheckpoint?.model === candidate ? session.probabilityCheckpoint.state : undefined;
         return backgroundTraining({ model: candidate, observation: body.observation, expected: body.expected,
           adjustDamage: !model, neural, probability, cached }, source, request.signal, report => {
           if (report.status !== 'complete' && report.status !== 'analysis') {
             logGap(report.status, 'unknownEvent' in report ? report.unknownEvent : undefined);
           }
         }, state => {
-          if ((model ?? adaptedTrainingModel ?? currentTrainingModel) === candidate &&
-              (probabilityCheckpoint?.model !== candidate || probabilityCheckpoint.state.requestId < state.requestId)) {
-            probabilityCheckpoint = { model: candidate, state };
+          if ((model ?? session.adaptedTrainingModel ?? session.currentTrainingModel) === candidate &&
+              (session.probabilityCheckpoint?.model !== candidate || session.probabilityCheckpoint.state.requestId < state.requestId)) {
+            session.probabilityCheckpoint = { model: candidate, state };
           }
         });
       }
+      if (structuredMode) return reply({ error: 'Det strukturerade nätet kräver NDJSON.' }, 406);
       const analyze = (candidate: Model, adapt = false) => {
         try {
-          return recommend(candidate, body.observation, body.expected, checkpoint,
+          return recommend(candidate, body.observation, body.expected, session.checkpoint,
             neural ? { neural, reconstructionMs: 15_000, searchMs: 30_000, allowPartialReconstruction: false } :
               adapt ? { reconstructionMs: 4_000, allowPartialReconstruction: true } : undefined);
         } catch {
           return { status: 'unmatched' as const, reason: 'Simuleringen kunde inte läsa den här positionen', cutoff: state.cutoff };
         }
       };
-      let updated = !model && Boolean(adaptedTrainingModel);
-      let result = analyze(model ?? adaptedTrainingModel ?? currentTrainingModel!, updated);
-      if (!model && currentTrainingModel && state.request.mode !== 'teampreview' && result.status === 'unmatched') {
-        const alternative = damageHypotheses(adaptedTrainingModel ?? currentTrainingModel, state);
+      let updated = !model && Boolean(session.adaptedTrainingModel);
+      let result = analyze(model ?? session.adaptedTrainingModel ?? session.currentTrainingModel!, updated);
+      if (!model && session.currentTrainingModel && state.request.mode !== 'teampreview' && result.status === 'unmatched') {
+        const alternative = damageHypotheses(session.adaptedTrainingModel ?? session.currentTrainingModel, state);
         if (alternative) {
           const retried = analyze(alternative, true);
           if (retried.status === 'complete') {
-            adaptedTrainingModel = alternative;
+            session.adaptedTrainingModel = alternative;
             result = retried;
             updated = true;
           }
@@ -224,6 +238,7 @@ const server = Bun.serve({ hostname, port, maxRequestBodySize: 2 * 1024 * 1024, 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, async () => {
     await server.stop(true);
+    await structured?.close();
     await room?.close();
   });
 }

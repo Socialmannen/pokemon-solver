@@ -201,3 +201,36 @@ test('automatic play only submits a final simulated decision and drops replaced 
   expect(commands).toEqual(['move 2, move 4']);
   session.clear();
 });
+
+test('structured autoplay keeps independent matches and archives only choices followed by a new request', async () => {
+  const saved: { room: string; accepted: string[]; outcome: number; session: string }[] = [];
+  const subjects = [7, 8].map(tabId => {
+    let marker = { room: 'battle-fixture-' + tabId, side: 'p1', tabId, documentId: 'fixture-' + tabId,
+      turn: 1, requestId: 2, phase: 'move', autoplayEligible: true };
+    const session = trainingSession({
+      read: async () => ({ key: decisionKey(marker), input: { ...observation, own: { request: { mode: 'move' } } },
+        verify: async () => {}, submit: async () => ({ logThrough: 90 }) }),
+      requestAdvice: async (_capture, _team, _signal, authorize, updates) => {
+        if (!authorize()) return null;
+        expect(updates.structuredSession).toMatch(/^[a-f0-9-]{36}$/);
+        return { status: 'complete', phase: 'move', cutoff: { requestId: marker.requestId, turn: 1 },
+          recommendation: { protocol: 'move 2, move 4' }, trainingToken: 'token-' + tabId + '-' + marker.requestId };
+      },
+      saveMatch: async record => { saved.push(record); },
+      write: () => '', render: () => {},
+    });
+    session.start(marker, '', true, true);
+    return { async advance() { marker = { ...marker, requestId: 3 }; await session.observe(marker, ''); },
+      finish() { return session.observe({ ...marker, unavailable: 'ended', outcome: tabId === 7 ? 1 : 0 }, ''); },
+      close() { session.clear(); } };
+  });
+  await Bun.sleep(0);
+  await Promise.all(subjects.map(subject => subject.advance()));
+  await Bun.sleep(0);
+  await Promise.all(subjects.map(subject => subject.finish()));
+  expect(saved.map(record => [record.room, record.outcome, record.accepted])).toEqual([
+    ['battle-fixture-7', 1, ['token-7-2']], ['battle-fixture-8', 0, ['token-8-2']],
+  ]);
+  expect(new Set(saved.map(record => record.session)).size).toBe(2);
+  subjects.forEach(subject => subject.close());
+});

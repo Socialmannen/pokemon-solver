@@ -82,7 +82,7 @@ function equal(left: unknown, right: unknown) {
 }
 
 type Observation = ReturnType<typeof readObservation>;
-type Candidate = { hypothesis: Hypothesis; battle: Battle };
+export type Candidate = { hypothesis: Hypothesis; battle: Battle };
 export type ObservationCheckpoint = { latest?: {
   model: Model; events: string[]; requestId: number; candidates: Candidate[];
 } };
@@ -190,7 +190,7 @@ function openingBattles(side: Side, own: Set[], opponent: Set[], observation: Ob
 
 export function recommend(model: Model, raw: unknown, context: Parameters<typeof readObservation>[1], checkpoint?: ObservationCheckpoint,
   options?: { reconstructionMs: number; allowPartialReconstruction: boolean; damageShortlist?: boolean; searchMs?: number;
-    keepProgress?: boolean; neural?: NeuralAdvice; onSearch?: Parameters<typeof searchOneTurn>[0]['onProgress'];
+    keepProgress?: boolean; prepare?: (candidates: Candidate[]) => void; neural?: NeuralAdvice; onSearch?: Parameters<typeof searchOneTurn>[0]['onProgress'];
     probability?: { budgetMs: number; onReady?: () => void; onProgress?: (progress: ProbabilityReport, cutoff: ReturnType<typeof readObservation>['cutoff']) => void } }) {
   const started = performance.now();
   if (model.version !== version || model.revision !== revision || model.provenance !== 'model-hypotheses' ||
@@ -309,6 +309,10 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
       cutoff.requestId !== null && (!cached || cached.requestId < cutoff.requestId)) {
     checkpoint.latest = { model, events: observation.events, requestId: cutoff.requestId, candidates: compatible.map(({ battle, hypothesis }) =>
       ({ hypothesis, battle: Battle.fromJSON(structuredClone(battle.toJSON())) })) };
+  }
+  if (options?.prepare) {
+    options.prepare(compatible);
+    return { status: 'incomplete' as const, reason: 'Prepared for policy inference', cutoff };
   }
   if (options?.neural) {
     const { neural } = options;

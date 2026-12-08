@@ -1,11 +1,13 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { PRNG } from 'pokemon-showdown';
 import { buckets, eliteSchema, scalars, tokenFields } from '../src/elite-observation';
 import { loadSmogonPriors, type SmogonSet } from '../src/smogon-priors';
 import { smogonTeamPool } from './league-team-pool';
 import { battleSeed, scramble } from './paired-match';
+import { priorityRows } from './priority-matches';
 import type { Game, Job, MatchMode, Position } from './elite-match-worker';
 import { approvedArenaRows, arenaInterval, arenaRows, arenaStream, confirmationReason, historicalPool, improvement, progressBenchmark, screeningCadence, shouldScreen, trainingMatch, trainingOpponent,
   type Arena, type ArenaRow, type Phase, type Tally } from './elite-league-schedule';
@@ -33,7 +35,7 @@ async function* lines(source: ReadableStream<Uint8Array>) {
   }
 }
 
-class Scorer {
+export class Scorer {
   private child;
   private replies;
   private pending: Request[] = [];
@@ -43,7 +45,7 @@ class Scorer {
   private id = 0;
 
   constructor(python: string, model: string, device: string, threads: string) {
-    this.child = Bun.spawn([python, 'tools/train-elite.py', '-', model, '--score', '--device', device,
+    this.child = Bun.spawn([python, fileURLToPath(new URL('./train-elite.py', import.meta.url)), '-', model, '--score', '--device', device,
       '--cpu-threads', threads, '--batch', '32'], { stdin: 'pipe', stdout: 'pipe', stderr: 'inherit' });
     this.replies = lines(this.child.stdout);
   }
@@ -278,8 +280,9 @@ async function main() {
           });
         });
         if (!partitions.train || !partitions.validation) throw new Error('Missing completed training or validation matches');
+        const online = priorityRows(folder, partitions.train);
         const meta = { schema: eliteSchema, buckets, scalars, tokenFields, selfPlay: true, pairing: 'single', generation, poolId };
-        writeFileSync(dataset + '.partial', [meta, ...rows].map(row => JSON.stringify(row)).join('\n') + '\n');
+        writeFileSync(dataset + '.partial', [meta, ...rows, ...online].map(row => JSON.stringify(row)).join('\n') + '\n');
         renameSync(dataset + '.partial', dataset);
         const opponents: Record<string, number> = {};
         for (const job of spawnJobs) {
@@ -290,7 +293,7 @@ async function main() {
             frozen ? 'model-' + frozen.generation : path;
           opponents[label] = (opponents[label] ?? 0) + 1;
         }
-        log('self-play', { generation, ...partitions, games: games.length, pairing: 'single', opponents,
+        log('self-play', { generation, ...partitions, priorityPositions: online.length, games: games.length, pairing: 'single', opponents,
           capped: games.filter(pair => pair.some(game => game.score === null)).length });
       }
       if (existsSync(stop)) break;

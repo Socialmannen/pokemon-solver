@@ -33,6 +33,18 @@ export function readStandardClient(allowedCommands, official, statusOnly = false
   const botRoom = autoplayEligible && scope && playback?.room === room.id && playback.side === side;
   if (statusOnly && botRoom && playback.skip && !battle.ended && battle.currentStep < queue.length &&
       battle.seeking !== Infinity && typeof battle.seekTurn === 'function') battle.seekTurn(Infinity);
+  if (statusOnly && botRoom && playback.structured) {
+    const finish = queue.findLast(line => typeof line === 'string' && /^\|(?:win\||tie(?:\||$))/.test(line));
+    if (finish) {
+      const forfeited = queue.some(line => typeof line === 'string' && /^(?:\|-message\||\|message\|).*\b(?:forfeited|lost due to inactivity|disconnected and did not reconnect)\b/i.test(line));
+      const names = ['p1', 'p2'].map(player =>
+        queue.findLast(line => typeof line === 'string' && line.startsWith('|player|' + player + '|'))?.split('|')[3]);
+      const winner = names.indexOf(finish.split('|')[2]);
+      const outcome = forfeited ? undefined : finish.startsWith('|tie') ? 0.5 :
+        names.every(Boolean) && names[0] !== names[1] && winner >= 0 ? Number((winner === 0 ? 'p1' : 'p2') === side) : undefined;
+      return unavailable('ended', { ...scope, outcome });
+    }
+  }
   if (battle?.ended) return unavailable('ended', scope);
   if (!['p1', 'p2'].includes(side) || request?.side?.id !== side || request.wait ||
       !Number.isSafeInteger(request.rqid) || request.rqid < 0 || !Array.isArray(request.side.pokemon)) {

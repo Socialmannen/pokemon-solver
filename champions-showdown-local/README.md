@@ -273,3 +273,21 @@ Testerna använder en isolerad Showdown-simulator och mockade Chromium-flikar f�
 - [Pokémon Showdowns simulatorprotokoll](https://github.com/smogon/pokemon-showdown/blob/7aa073fb2e466ad984fa24619312f87e42543a46/sim/SIM-PROTOCOL.md)
 - [Pokémon Showdowns simulatorströmmar](https://github.com/smogon/pokemon-showdown/blob/7aa073fb2e466ad984fa24619312f87e42543a46/sim/SIMULATOR.md)
 - [Behörigheter för Chromium-tillägg](https://developer.chrome.com/docs/extensions/develop/concepts/declare-permissions)
+
+
+### Ligans strukturerade nät i registrerade träningsmatcher
+
+Starta den lokala motorn med `--official-training`. Sätt `CHAMPIONS_STRUCTURED_RUN` till ligans lokala körmapp
+med `state.json` och `CHAMPIONS_STRUCTURED_PYTHON` till Python-miljön med PyTorch. Motorn laddar den regerande
+sparpunkten första gången läget används och håller den fryst tills motorn startas om.
+
+Öppna en orankad Reg M-D-direktutmaning där motståndaren känner till boten. Markera **Använd ligans nät och spara
+matchdata för träning** och klicka på **Spela som bot** på botens sida. Öppna ett eget Chrome-fönster och en egen
+sidopanel för varje parallell match. Motorn kan analysera upp till fyra begäranden samtidigt. Välj **Pausa** i samma
+panel för att stoppa dess match. Start och köning av matcher görs i Showdown av användaren.
+
+Boten rankar lagliga val med ligans policyhuvud när den egna begäran och den offentliga historiken kan
+rekonstrueras. Vid matchslut sparas kodade beslut som följts av en ny begäran och matchens utfall, utan råa
+matchloggar eller spelarnamn. Ligan läser posterna i `priority-matches/` vid nästa datainsamling.
+En insamlad position kan användas upp till tre gånger per generation. Tillägget får som mest stå för en
+fjärdedel av träningspositionerna efter omsampling. Utvärderingsmatcherna använder fortfarande sina egna data.

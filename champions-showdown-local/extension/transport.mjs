@@ -42,8 +42,9 @@ async function postObservation(path, input, fetcher, trainingConfirmed, savedTea
   const expected = { room: input?.source?.room, tab: input?.source?.tab, capture: input?.source?.capture,
     side: input?.side, turn: input?.cutoff?.turn, through: input?.cutoff?.through, requestId: input?.own?.requestId };
   const observation = wireObservation(input, expected);
-    const evaluation = updates?.neural ? 'neural' : undefined;
-  const body = JSON.stringify({ expected, observation, trainingConfirmed, savedTeam, siteTeams, evaluation });
+  const evaluation = updates?.structuredSession ? 'structured' : updates?.neural ? 'neural' : undefined;
+  const body = JSON.stringify({ expected, observation, trainingConfirmed, savedTeam, siteTeams, evaluation,
+    session: updates?.structuredSession });
   let response;
   try {
     response = await fetcher(origin + path, {
@@ -103,6 +104,12 @@ async function readTrainingUpdates(response, { activity, progress, status, neura
   } finally {
     await reader.cancel().catch(() => {});
   }
+}
+
+export async function saveTrainingMatch(record, fetcher = fetch) {
+  const response = await fetcher(origin + '/match-result', { method: 'POST', credentials: 'omit', redirect: 'error',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(record) });
+  if (!response.ok) throw new Error('Matchen kunde inte sparas för träning.');
 }
 
 const officialClient = { origin: officialPlayOrigin, formatId: officialFormatId, tiers: officialTiers };
