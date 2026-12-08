@@ -89,42 +89,77 @@ class Scorer {
   }
 }
 
-async function play(jobs: Job[], priors: SmogonSet[], scorers: Map<string, Scorer>, workerCount: number) {
-  const workers = Array.from({ length: Math.min(jobs.length, workerCount) },
-    () => new Worker(new URL('./elite-match-worker.ts', import.meta.url).href));
-  const result: Game[][] = [];
-  let next = 0;
+type Score = Pick<Scorer, 'score'>;
+
+async function withWorkers<T>(priors: SmogonSet[], count: number, run: (workers: Worker[]) => Promise<T>) {
+  const workers: Worker[] = [];
   try {
-    await Promise.all(workers.map(worker => new Promise<void>((complete, fail) => {
-      let index = 0;
-      const start = () => {
-        if (next === jobs.length) return complete();
-        index = next++;
-        worker.postMessage({ job: jobs[index] });
-      };
-      worker.onerror = event => fail(new Error(event.message));
-      worker.onmessage = async ({ data }: MessageEvent<{ games?: Game[]; error?: string; model?: string; position?: Position }>) => {
-        if (data.error) return fail(new Error(data.error));
-        if (data.games) {
-          result[index] = data.games;
-          start();
-        } else {
-          try {
-            const scorer = scorers.get(data.model!);
-            if (!scorer || !data.position) throw new Error('Missing inference route');
-            worker.postMessage({ logits: await scorer.score(data.position) });
-          } catch (error) {
-            fail(error);
-          }
-        }
-      };
+    for (let index = 0; index < count; index++) {
+      const worker = new Worker(new URL('./elite-match-worker.ts', import.meta.url).href);
+      workers.push(worker);
       worker.postMessage({ priors });
-      start();
-    })));
-    return result;
+    }
+    return await run(workers);
   } finally {
     workers.forEach(worker => worker.terminate());
   }
+}
+
+const arenaSavePairs = 32;
+const arenaBlockPairs = 128;
+
+export async function playBlock(
+  jobs: Job[], scorers: Map<string, Score>, workers: Worker[],
+  progress?: { save: (games: Game[][]) => void; stopped: () => boolean },
+) {
+  const result: Game[][] = [];
+  let next = 0;
+  let ready = 0;
+  let saved = 0;
+  let failed = false;
+  const save = () => {
+    if (progress && saved < ready) {
+      progress.save(result.slice(saved, ready));
+      saved = ready;
+    }
+  };
+  await Promise.all(workers.slice(0, jobs.length).map(worker => new Promise<void>((complete, fail) => {
+    let index = 0;
+    const abort = (error: unknown) => {
+      failed = true;
+      fail(error);
+    };
+    const start = () => {
+      if (failed || next === jobs.length || progress?.stopped()) return complete();
+      index = next++;
+      worker.postMessage({ job: jobs[index] });
+    };
+    worker.onerror = event => abort(new Error(event.message));
+    worker.onmessage = async ({ data }: MessageEvent<{ games?: Game[]; error?: string; model?: string; position?: Position }>) => {
+      if (failed) return;
+      try {
+        if (data.error) throw new Error(data.error);
+        if (data.games) {
+          result[index] = data.games;
+          while (result[ready]) {
+            ready++;
+            if (ready - saved === arenaSavePairs) save();
+          }
+          start();
+        } else {
+          const scorer = scorers.get(data.model!);
+          if (!scorer || !data.position) throw new Error('Missing inference route');
+          const logits = await scorer.score(data.position);
+          if (!failed) worker.postMessage({ logits });
+        }
+      } catch (error) {
+        abort(error);
+      }
+    };
+    start();
+  })));
+  save();
+  return result;
 }
 
 function holdout(base: string) {
@@ -182,7 +217,8 @@ async function main() {
       { generation: 1, latest: bootstrap, best: bootstrap, signature, weak: 0, plateau: false };
     if (signature !== state.signature) throw new Error('Run configuration changed');
     save(statePath, state);
-    log('start', { generation: state.generation, workers, device: values.device, threads: values.threads, inferenceThreads: values['inference-threads'], batch: values.batch, searchNodes: 0 });
+    log('start', { generation: state.generation, workers, device: values.device, threads: values.threads, inferenceThreads: values['inference-threads'], batch: values.batch, searchNodes: 0,
+      arenaBlockPairs, arenaSavePairs });
     for (let count = 0; count < limit && !state.plateau && !existsSync(stop); count++) {
       const generation = state.generation;
       const candidate = join(folder, 'model-' + generation + '.pt');
@@ -217,7 +253,8 @@ async function main() {
           return generate(id, 0x61c46852, [state.latest, opponent], true, validation);
         });
         const games = await withScorers(spawnJobs.flatMap(job => job.models),
-          scorers => play(spawnJobs, catalog.opponentSets, scorers, workers));
+          scorers => withWorkers(catalog.opponentSets, Math.min(spawnJobs.length, workers),
+            poolWorkers => playBlock(spawnJobs, scorers, poolWorkers)));
         const partitions = { train: 0, validation: 0 };
         const rows = games.flatMap((pair, id) => {
           if (pair.some(game => game.score === null)) return [];
@@ -253,23 +290,28 @@ async function main() {
       log('checkpoint', { generation, candidate });
       const playArena = async (rows: ArenaRow[], phase: Phase, persist: () => void) => {
         if (existsSync(stop) || rows.every(row => row.tally.tried >= row.budget)) return;
-        await withScorers([candidate, ...rows.map(row => row.model)], async scorers => {
-          for (const { model, label, budget, tally } of rows) {
-            while (tally.tried < budget && !existsSync(stop)) {
-              const jobs = Array.from({ length: Math.min(workers * 4, budget - tally.tried) }, (_, offset) =>
-                generate(tally.tried + offset, arenaStream[phase], [candidate, model], false, true));
-              const games = await play(jobs, catalog.opponentSets, scorers, workers);
-              for (const pair of games) {
-                tally.tried++;
-                if (pair.some(game => game.score === null)) continue;
-                tally.complete++;
-                tally.points += pair.reduce((total, game) => total + game.score!, 0) / 2;
+        await withScorers([candidate, ...rows.map(row => row.model)], scorers =>
+          withWorkers(catalog.opponentSets, workers, async poolWorkers => {
+            for (const { model, label, budget, tally } of rows) {
+              while (tally.tried < budget && !existsSync(stop)) {
+                const jobs = Array.from({ length: Math.min(arenaBlockPairs, budget - tally.tried) }, (_, offset) =>
+                  generate(tally.tried + offset, arenaStream[phase], [candidate, model], false, true));
+                await playBlock(jobs, scorers, poolWorkers, {
+                  stopped: () => existsSync(stop),
+                  save: games => {
+                    for (const pair of games) {
+                      tally.tried++;
+                      if (pair.some(game => game.score === null)) continue;
+                      tally.complete++;
+                      tally.points += pair.reduce((total, game) => total + game.score!, 0) / 2;
+                    }
+                    persist();
+                    log('arena', { generation, phase, reference: label, budget, ...arenaInterval(tally, generation, rows.length) });
+                  },
+                });
               }
-              persist();
-              log('arena', { generation, phase, reference: label, budget, ...arenaInterval(tally, generation, rows.length) });
             }
-          }
-        });
+          }));
       };
       const legacyPath = join(folder, 'arena-' + generation + '.json');
       const path = join(folder, 'arena-v2-' + generation + '.json');
