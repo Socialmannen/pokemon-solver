@@ -3,13 +3,14 @@ import { dirname } from 'node:path';
 import { finished } from 'node:stream/promises';
 import { once } from 'node:events';
 import { PRNG } from 'pokemon-showdown';
+import type { SmogonSet } from '../src/smogon-priors';
 import { complexity, frozenPolicies, scorePolicy, trialPolicies, type Policy } from './experiment-policy';
 import { battleSeed, playPair, scramble, type Job } from './paired-match';
 import { makeTrainingPool, type Entry } from './training-pool';
 
 type Pair = ReturnType<typeof playPair>;
 
-export async function runPairJobs(jobs: Job[], workers: number): Promise<Pair[]> {
+export async function runPairJobs(jobs: Job[], workers: number, priors?: SmogonSet[]): Promise<Pair[]> {
   if (!Number.isInteger(workers) || workers < 1 || workers > 16) throw new Error('Workers must be between 1 and 16');
   if (new Set(jobs.map(job => job.id)).size !== jobs.length) throw new Error('Duplicate pair ID');
   const groups: Job[][] = Array.from({ length: Math.min(workers, jobs.length) }, () => []);
@@ -20,7 +21,7 @@ export async function runPairJobs(jobs: Job[], workers: number): Promise<Pair[]>
       worker.onmessage = ({ data }: MessageEvent<{ error?: string; results?: Pair[] }>) =>
         data.results ? resolve(data.results) : reject(new Error(data.error ?? 'Worker did not return results'));
       worker.onerror = error => reject(new Error(error.message));
-      worker.postMessage(groups[index]);
+      worker.postMessage({ jobs: groups[index], priors });
     })));
     return parts.flat().sort((a, b) => a.id - b.id);
   } finally {

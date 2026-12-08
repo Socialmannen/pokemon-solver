@@ -69,3 +69,48 @@ test('same-page room changes, new requests, navigation and disconnect invalidate
   tab.url = 'https://play.pokemonshowdown.com/';
   await expect(activeStandardClient(tabs, scripting)).rejects.toThrow('lokalt');
 });
+
+test('official submission checks the same snapshot at the point of sending', () => {
+  const get = Function('location', 'globalThis', 'return (' + readStandardClient.toString() + ')') as any;
+  const formatId = 'gen9championsvgc2026regmd';
+  const official = { origin: 'https://play.pokemonshowdown.com', formatId, tiers: [] };
+  const id = 'battle-' + formatId + '-123';
+  const commands: unknown[] = [];
+  const selected = { ...room(0), id, side: 'p1', choice: { teamPreview: [] as number[] },
+    sendDecision: (command: unknown) => commands.push(command),
+    endTurn() { this.sendDecision('team ' + this.choice.teamPreview.join('')); } };
+  const battle = Object.assign(selected.battle, { rated: false });
+  const read = get(new URL(official.origin + '/' + id), { app: { curRoom: selected, socket: { readyState: 1 } } });
+  const open = () => read(publicCommands, official).snapshot;
+  const submit = (snapshot: string, protocol: string) => read(publicCommands, official, false, { snapshot, protocol });
+  const snapshot = open();
+  expect(submit(snapshot, 'team 1134')).toBeNull();
+  expect(submit(snapshot, 'team 1234\n/forfeit')).toBeNull();
+  selected.request.rqid++;
+  expect(submit(snapshot, 'team 1234')).toBeNull();
+  battle.stepQueue.unshift('|rated|Tournament battle');
+  battle.currentStep++;
+  expect(submit(open(), 'team 1234')).toBeNull();
+  battle.stepQueue.shift();
+  battle.currentStep--;
+  expect(commands).toEqual([]);
+  expect(submit(open(), 'team 1234')).toMatchObject({ submitted: true });
+  expect(commands).toEqual(['team 1234']);
+
+  const forced = room(2);
+  const forcedRoom = { ...forced, id, battle: { ...forced.battle, rated: false },
+    sendDirect: (command: string) => commands.push(command) };
+  const readSwitch = get(new URL(official.origin + '/' + id), {
+    PS: { room: forcedRoom, connection: { connected: true } },
+  });
+  forcedRoom.battle.currentStep--;
+  const playback = { room: id, side: 'p1', skip: false };
+  expect(readSwitch(publicCommands, official).unavailable).toBe('catchup');
+  const switchSnapshot = readSwitch(publicCommands, official, false, null, playback).snapshot;
+  const bench = forced.request.side.pokemon.findIndex(mon => !mon.active && !mon.condition.endsWith(' fnt')) + 1;
+  expect(bench).toBeGreaterThan(0);
+  const replace = forced.request.forceSwitch.map(flag => flag ? 'switch ' + bench : 'pass').join(', ');
+  expect(readSwitch(publicCommands, official, false, { snapshot: switchSnapshot, protocol: replace }, playback))
+    .toMatchObject({ submitted: true });
+  expect(commands.at(-1)).toBe('/choose ' + replace + '|' + forced.request.rqid);
+});

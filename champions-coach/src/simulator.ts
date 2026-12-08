@@ -5,12 +5,16 @@ import type { Position, SetHypothesis } from './types';
 export type Choice = { id: string; protocol: string; weight: number; policyPenalty?: number };
 export type SnapshotScenario = { setId: string; battle: unknown; opponentChoices?: Choice[] };
 export type ObservedHp = Record<Player, Array<{ min: number; max: number }>>;
+export type SearchProgress = { depth: number; completed: number; total: number; elapsedMs: number };
 export type SearchInput = {
   player: Player; ownChoices?: Choice[]; scenarios: SnapshotScenario[];
   timeMs: number; nodeBudget: number; minSamples: number; seed: number;
   maxDepth?: number; sampleLimit?: number; tactical?: boolean; expectedFormat?: string; hypotheses?: SetHypothesis[];
   allowReserves?: boolean;
   observedHp?: ObservedHp;
+  evaluateAtReplacement?: boolean;
+  allowTeamPreview?: boolean;
+  onProgress?: (progress: SearchProgress) => void;
 };
 export type SearchRow = {
   ownPair: string; ownProtocol: string; opponentReply: string; replyProtocol: string;
@@ -122,7 +126,7 @@ export function searchOneTurn(input: SearchInput, setWeights: Map<string, number
     for (const player of ['p1', 'p2'] as const) {
       const side = battle[player];
       const restricted = side.requestState !== 'move' || side.pokemon.some((pokemon: any) => !pokemon.fainted && !side.active.includes(pokemon));
-      const expanded = !['move', 'switch', ''].includes(side.requestState) || (player === input.player && !side.requestState);
+      const expanded = !(input.allowTeamPreview ? ['teampreview'] : ['move', 'switch', '']).includes(side.requestState) || (player === input.player && !side.requestState);
       if ((input.allowReserves ? expanded : restricted) || side.choice.actions.length || side.active.length !== 2) {
         throw new Error(input.allowReserves ? 'Expected an open doubles move or replacement request: ' + scenario.setId :
           'Expected an open doubles move request with no living reserves: ' + scenario.setId);
@@ -227,7 +231,7 @@ export function searchOneTurn(input: SearchInput, setWeights: Map<string, number
       if (!input.allowReserves && !battle.ended && battle.requestState !== 'move') {
         throw new Error('Unsupported request during the turn: ' + battle.requestState);
       }
-      while (!battle.ended && battle.requestState === 'switch') {
+      while (!input.evaluateAtReplacement && !battle.ended && battle.requestState === 'switch') {
         if (!canPlay()) return false;
         applyRequest(battle, continuation('p1'), continuation('p2'));
         attempted++;
@@ -269,6 +273,11 @@ export function searchOneTurn(input: SearchInput, setWeights: Map<string, number
   let committed = 0;
   for (let depth = 1; depth <= maxDepth && canPlay(); depth++) {
     const totals = branches.map(() => 0);
+    const passStarted = performance.now();
+    const planned = (depth === maxDepth ? sampleLimit : input.minSamples) * branches.length;
+    const publish = input.onProgress && Number.isFinite(planned) ? input.onProgress : undefined;
+    publish?.({ depth, completed: 0, total: planned, elapsedMs: 0 });
+    let nextUpdate = passStarted + 500;
     for (let sample = 0; sample < sampleLimit && (sample < input.minSamples || depth === maxDepth); sample++) {
       const scores: number[] = [];
       for (const branch of branches) {
@@ -276,6 +285,11 @@ export function searchOneTurn(input: SearchInput, setWeights: Map<string, number
           const value = runBranch(branch, depth, sample);
           if (value === undefined) break;
           scores.push(value);
+          if (publish && performance.now() >= nextUpdate) {
+            const now = performance.now();
+            publish({ depth, completed: sample * branches.length + scores.length, total: planned, elapsedMs: now - passStarted });
+            nextUpdate = now + 500;
+          }
         } catch (error) {
           throw new Error('Scenario ' + branch.scenario.setId + ' at depth ' + depth + ', sample ' + sample +
             ', ' + branch.own.protocol + ' vs ' + branch.reply.protocol + ': ' + String(error));

@@ -1,6 +1,8 @@
 import { Dex, PRNG, TeamValidator } from 'pokemon-showdown';
 import usageSnapshot from './reg-md-usage.json';
 import type { PokemonSetProfile } from '../src/types';
+import type { TeammateCounts } from '../src/smogon-priors';
+import { teammateAffinity } from './team-affinity';
 
 export type Entry = PokemonSetProfile & { id: string; usage: number; setWeight: number; level: number };
 export const formatid = 'gen9championsvgc2026regmd';
@@ -22,14 +24,20 @@ type Form = {
 };
 type Template = { form: Form; fallback: Entry };
 
-export function makeTrainingPool(known: Entry[]) {
+export function makeTrainingPool(known: Entry[], observed: Entry[] = [], smogonUsage?: Record<string, number>, teammates?: TeammateCounts) {
   const validator = new TeamValidator(formatid);
   const knownVariants = new Map<string, Entry[]>();
   for (const entry of known) {
     const key = id(entry.species);
     knownVariants.set(key, [...knownVariants.get(key) ?? [], entry]);
   }
-  const weights = new Map(Object.entries(usageSnapshot.usage).map(([name, value]) => [id(name), value]));
+  const observedVariants = new Map<string, Entry[]>();
+  for (const entry of observed) {
+    const key = id(entry.species);
+    observedVariants.set(key, [...observedVariants.get(key) ?? [], entry]);
+  }
+  const weights = new Map(Object.entries(smogonUsage ?? usageSnapshot.usage).map(([name, value]) => [id(name), value]));
+  const affinity = smogonUsage && teammates ? teammateAffinity(smogonUsage, teammates) : undefined;
   const templates: Template[] = [];
   const skipped: Record<string, string> = {};
   const fallbackRng = new PRNG([122, 287, 416, 527]);
@@ -63,7 +71,7 @@ export function makeTrainingPool(known: Entry[]) {
   }
 
   for (const species of dex.species.all()) {
-    if (species.isNonstandard || (species.battleOnly && !species.requiredItems?.length)) continue;
+    if (species.isNonstandard || (species.battleOnly && (smogonUsage || !species.requiredItems?.length))) continue;
     const battleBase = species.battleOnly;
     const movePool = dex.species.getMovePool(species.id);
     if (typeof battleBase === 'string') {
@@ -77,7 +85,7 @@ export function makeTrainingPool(known: Entry[]) {
       items: species.requiredItems?.length ? species.requiredItems : popularItemOptions,
       moves,
     };
-    const existing = knownVariants.get(form.key)?.[0];
+    const existing = observedVariants.get(form.key)?.[0] ?? knownVariants.get(form.key)?.[0];
     const fallback = moves.length && form.abilities.length ? generate(form, fallbackRng, 32) : undefined;
     if (fallback || existing) templates.push({ form, fallback: fallback ?? existing! });
     else skipped[species.name] = moves.length ? 'no valid generated set after 32 attempts' : 'no available moves';
@@ -91,9 +99,19 @@ export function makeTrainingPool(known: Entry[]) {
       const selected: Entry[] = [];
       const items = new Set<string>();
       while (selected.length < 6) {
-        const template = pick(available, item => item.form.usage, rng);
+        const partners = affinity ? selected.map(set => id(set.species)) : [];
+        const template = pick(available, item => item.form.usage * (affinity?.(item.form.key, partners) ?? 1), rng);
         const { form, fallback } = template;
         available = available.filter(item => item.form.base !== form.base);
+        const empirical = observedVariants.get(form.key);
+        if (empirical) {
+          const compatible = empirical.filter(set => !set.item || !items.has(id(set.item)));
+          if (!compatible.length) break;
+          const entry = structuredClone(pick(compatible, set => set.setWeight, rng));
+          if (entry.item) items.add(id(entry.item));
+          selected.push(entry);
+          continue;
+        }
         const variants = knownVariants.get(form.key);
         const candidate = variants && rng.random() < 0.25
           ? pick(variants, item => item.setWeight, rng) : generate(form, rng, 6) ?? fallback;
@@ -131,7 +149,8 @@ export function makeTrainingPool(known: Entry[]) {
     drawTeam,
     inferRoster,
     metadata: {
-      source: usageSnapshot.source, date: usageSnapshot.date, games: usageSnapshot.games,
+      source: smogonUsage ? 'Smogon usage' : usageSnapshot.source, date: smogonUsage ? undefined : usageSnapshot.date,
+      games: smogonUsage ? undefined : usageSnapshot.games,
       usageWeights: weights.size, matchedUsageWeights: templates.filter(({ form }) => weights.has(form.key)).length,
       forms: templates.length, distinctMoves: new Set(templates.flatMap(x => x.form.moves)).size,
       skipped, unlistedUsageWeight: 0.35,

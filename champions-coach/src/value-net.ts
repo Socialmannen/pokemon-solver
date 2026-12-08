@@ -104,14 +104,15 @@ export function predictValue(net: ValueNet, x: number[]) {
   return sigmoid(affine(net.output, net.hidden.map(weights => Math.tanh(affine(weights, x)))));
 }
 
-export function fitValueNet(rows: { x: number[]; y: number }[], draw: () => number, epochs: number): ValueNet {
+export function fitValueNet(rows: { x: number[]; y: number }[], draw: () => number, epochs: number, previous?: ValueNet): ValueNet {
   const width = rows[0]?.x.length;
   if (!width) throw new Error('No completed positions to train on');
   const init = (_: unknown, index: number) => index === 0 ? 0 : 0.2 * (draw() - 0.5);
-  const net: ValueNet = { schema: valueSchema,
+  const net: ValueNet = previous ? structuredClone(previous) : { schema: valueSchema,
     hidden: Array.from({ length: 12 }, () => Array.from({ length: width + 1 }, init)),
     output: Array.from({ length: 13 }, init) };
   const order = rows.map((_, i) => i);
+  if (previous) predictValue(net, rows[0]!.x);
   for (let epoch = 0; epoch < epochs; epoch++) {
     for (let i = order.length - 1; i > 0; i--) {
       const j = Math.floor(draw() * (i + 1));

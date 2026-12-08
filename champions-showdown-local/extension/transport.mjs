@@ -42,7 +42,8 @@ async function postObservation(path, input, fetcher, trainingConfirmed, savedTea
   const expected = { room: input?.source?.room, tab: input?.source?.tab, capture: input?.source?.capture,
     side: input?.side, turn: input?.cutoff?.turn, through: input?.cutoff?.through, requestId: input?.own?.requestId };
   const observation = wireObservation(input, expected);
-  const body = JSON.stringify({ expected, observation, trainingConfirmed, savedTeam, siteTeams });
+    const evaluation = updates?.neural ? 'neural' : undefined;
+  const body = JSON.stringify({ expected, observation, trainingConfirmed, savedTeam, siteTeams, evaluation });
   let response;
   try {
     response = await fetcher(origin + path, {
@@ -61,12 +62,16 @@ async function postObservation(path, input, fetcher, trainingConfirmed, savedTea
   if (response.ok && updates && response.headers.get('Content-Type')?.startsWith('application/x-ndjson')) {
     return readTrainingUpdates(response, updates);
   }
+  if (response.ok && updates?.finalOnly) throw new Error('Automatspel kräver en analysström med slutsvar.');
   const result = await response.json();
   if (!response.ok) throw new Error(result.error ?? 'Lokal analys misslyckades');
+  if (evaluation && result.recommendation && !Number.isSafeInteger(result.neuralGeneration)) {
+    throw new Error('Analysen saknar värdenät. Starta om den uppdaterade lokala motorn.');
+  }
   return result;
 }
 
-async function readTrainingUpdates(response, { activity, progress }) {
+async function readTrainingUpdates(response, { activity, progress, status, neural }) {
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = '';
   let finalReport;
@@ -86,6 +91,10 @@ async function readTrainingUpdates(response, { activity, progress }) {
         buffer = buffer.slice(end + 1);
         activity?.();
         if (event.type === 'error') throw new Error(event.error);
+        if (neural && event.report?.recommendation && !Number.isSafeInteger(event.report.neuralGeneration)) {
+          throw new Error('Analysen saknar värdenät. Starta om den uppdaterade lokala motorn.');
+        }
+        if (event.type === 'status') status?.(event.status);
         if (event.type === 'done') finalReport = event.report;
         if (event.type === 'progress') await progress?.(event.report);
       }
@@ -98,12 +107,14 @@ async function readTrainingUpdates(response, { activity, progress }) {
 
 const officialClient = { origin: officialPlayOrigin, formatId: officialFormatId, tiers: officialTiers };
 
-export async function activeDecisionStatus(tabs, scripting, hosted) {
+export async function activeDecisionStatus(tabs, scripting, hosted, playback) {
   const [tab] = await tabs.query({ active: true, currentWindow: true });
   if (!tab?.url || !(hosted ? new URL(tab.url).origin === officialPlayOrigin :
       /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\//.test(tab.url))) return null;
-  const [frame] = await scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN',
-    func: readStandardClient, args: [[], hosted ? officialClient : null, true] });
+  const bot = hosted && playback?.tabId === tab.id ? playback : null;
+  const [frame] = await scripting.executeScript({
+    target: bot ? { tabId: tab.id, documentIds: [bot.documentId] } : { tabId: tab.id }, world: 'MAIN',
+    func: readStandardClient, args: [[], hosted ? officialClient : null, true, null, bot] });
   const [current] = await tabs.query({ active: true, currentWindow: true });
   if (current?.id !== tab.id || current.url !== tab.url || !frame?.documentId || !frame.result) return null;
   return { ...frame.result, tabId: tab.id, documentId: frame.documentId };
@@ -120,7 +131,7 @@ export function matchKey(status) {
   return JSON.stringify([status.tabId, status.documentId, status.room, status.side]);
 }
 
-export async function activeStandardClient(tabs, scripting, hosted = false) {
+export async function activeStandardClient(tabs, scripting, hosted = false, playback) {
   const [tab] = await tabs.query({ active: true, currentWindow: true });
   const eligible = url => {
     if (!url) return false;
@@ -135,14 +146,16 @@ export async function activeStandardClient(tabs, scripting, hosted = false) {
     throw new Error('Välj en flik på play.pokemonshowdown.com');
   }
   if (!tab?.id || !eligible(tab.url)) throw new Error('Välj ett matchrum i den lokalt körda Showdown-klienten');
+  const bot = hosted && playback?.tabId === tab.id ? playback : null;
   async function read() {
     const [current] = await tabs.query({ active: true, currentWindow: true });
     if (current?.id !== tab.id || !eligible(current.url) || current.url !== tab.url) {
       throw new Error('Showdown-fliken ändrades under analysen');
     }
     const official = hosted ? officialClient : null;
-    const [frame] = await scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN',
-      func: readStandardClient, args: [publicCommands, official] });
+    const [frame] = await scripting.executeScript({
+      target: bot ? { tabId: tab.id, documentIds: [bot.documentId] } : { tabId: tab.id }, world: 'MAIN',
+      func: readStandardClient, args: [publicCommands, official, false, null, bot] });
     const [after] = await tabs.query({ active: true, currentWindow: true });
     if (after?.id !== tab.id || after.url !== tab.url) throw new Error('Showdown-fliken ändrades under analysen');
     const view = frame?.result;
@@ -169,13 +182,20 @@ export async function activeStandardClient(tabs, scripting, hosted = false) {
     const cutoff = { turn: view.turn, through: view.lines.length, requestId: view.request.rqid };
     const input = wireObservation({ version, source, cutoff, side: view.side, lines: view.lines,
       own: { source, side: view.side, ...cutoff, request: view.request } }, { ...source, side: view.side, ...cutoff });
-    return { documentId: frame.documentId, input };
+    return { documentId: frame.documentId, input, snapshot: view.snapshot };
   }
   const opened = await read();
   const { input } = opened;
   const key = decisionKey({ tabId: tab.id, documentId: opened.documentId, room: input.source.room, side: input.side,
     turn: input.cutoff.turn, requestId: input.cutoff.requestId, phase: input.own.request.mode });
-  return { input, key, tabId: tab.id, documentId: opened.documentId, verify: async () => {
+  const submit = hosted ? async (protocol, authorize) => {
+    const [active] = await tabs.query({ active: true, currentWindow: true });
+    if (active?.id !== tab.id || active.url !== tab.url || !authorize()) return false;
+    const [frame] = await scripting.executeScript({ target: { tabId: tab.id, documentIds: [opened.documentId] }, world: 'MAIN',
+      func: readStandardClient, args: [publicCommands, officialClient, false, { snapshot: opened.snapshot, protocol }, bot] });
+    return frame?.documentId === opened.documentId && frame.result?.submitted === true ? frame.result : null;
+  } : undefined;
+  return { input, key, tabId: tab.id, documentId: opened.documentId, submit, verify: async () => {
     const current = await read();
     if (current.documentId !== opened.documentId || JSON.stringify(current.input) !== JSON.stringify(opened.input)) {
       throw new Error('Showdown-beslutet ändrades under analysen');

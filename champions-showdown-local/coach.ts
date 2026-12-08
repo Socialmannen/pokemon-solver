@@ -9,11 +9,13 @@ import { format, officialCapture, ownRequest, publicProtocol, readObservation, v
 import { continueFromObservation, observedMega, openingPrefix, type ReconstructionDiagnostics } from './observed-turns';
 import { chooseExpectedMove, moveCoverage, moveDecisionSeed, probeMoveAlternatives } from './move-ranking';
 import { damageShortlist } from './damage-shortlist';
+import { neuralDecision, type NeuralAdvice } from './neural-advice';
+import { probabilityDecision, type ProbabilityReport } from './probability-search';
 
 export const formatid = 'gen9championsvgc2026regmd';
 export const revision = '7aa073fb2e466ad984fa24619312f87e42543a46';
 export type Side = 'p1' | 'p2';
-export type Set = PreviewInput['own'][number] & { gender?: 'M' | 'F' | 'N'; name?: string };
+export type Set = PreviewInput['own'][number] & { gender?: 'M' | 'F' | 'N'; name?: string; ivs?: PreviewInput['own'][number]['evs'] };
 export type Source = { room: string; tab: string; capture: string };
 type Step = Partial<Record<Side, string>>;
 type Hypothesis = { id: string; weight: number; opponent: Set[] } & Partial<{
@@ -84,6 +86,22 @@ type Candidate = { hypothesis: Hypothesis; battle: Battle };
 export type ObservationCheckpoint = { latest?: {
   model: Model; events: string[]; requestId: number; candidates: Candidate[];
 } };
+
+export type PortableCheckpoint = Omit<NonNullable<ObservationCheckpoint['latest']>, 'model' | 'candidates'> & {
+  candidates: { hypothesis: Hypothesis; snapshot: unknown }[];
+};
+
+export function restoreCheckpoint(model: Model, saved?: PortableCheckpoint): ObservationCheckpoint {
+  return saved ? { latest: { model, events: saved.events, requestId: saved.requestId,
+    candidates: saved.candidates.map(({ hypothesis, snapshot }) => ({ hypothesis, battle: Battle.fromJSON(snapshot) })) } } : {};
+}
+
+export function saveCheckpoint(checkpoint: ObservationCheckpoint): PortableCheckpoint | undefined {
+  const saved = checkpoint.latest;
+  if (!saved) return undefined;
+  return { events: saved.events, requestId: saved.requestId,
+    candidates: saved.candidates.map(({ hypothesis, battle }) => ({ hypothesis, snapshot: battle.toJSON() })) };
+}
 
 function openingBattles(side: Side, own: Set[], opponent: Set[], observation: Observation, events: string[]) {
   const pokemon = observation.request?.side.pokemon;
@@ -172,7 +190,8 @@ function openingBattles(side: Side, own: Set[], opponent: Set[], observation: Ob
 
 export function recommend(model: Model, raw: unknown, context: Parameters<typeof readObservation>[1], checkpoint?: ObservationCheckpoint,
   options?: { reconstructionMs: number; allowPartialReconstruction: boolean; damageShortlist?: boolean; searchMs?: number;
-    keepProgress?: boolean }) {
+    keepProgress?: boolean; neural?: NeuralAdvice; onSearch?: Parameters<typeof searchOneTurn>[0]['onProgress'];
+    probability?: { budgetMs: number; onReady?: () => void; onProgress?: (progress: ProbabilityReport, cutoff: ReturnType<typeof readObservation>['cutoff']) => void } }) {
   const started = performance.now();
   if (model.version !== version || model.revision !== revision || model.provenance !== 'model-hypotheses' ||
       sides.every(side => model.side !== side) || !Array.isArray(model.own) || model.own.length !== 6 ||
@@ -213,7 +232,7 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
   }
   const observedOpening = opening?.length === observation.events.length;
   let reconstructionIncomplete = false;
-  const deadline = started + (options?.reconstructionMs ?? 5_000);
+  const deadline = started + Math.min(options?.reconstructionMs ?? 5_000, options?.probability?.budgetMs ?? Infinity);
   const diagnostics: ReconstructionDiagnostics = { prefix: 0, unsupported: 0, choices: 0, outcomes: 0 };
   let ownRequestMismatches = 0;
   let openingCandidates = 0;
@@ -264,11 +283,12 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
     extend(Battle.fromJSON(structuredClone(battle.toJSON())), hypothesis, hypothesis.id)) : [];
   let compatible = reused.length || reconstructionIncomplete ? reused : cold();
   reconstructionIncomplete ||= performance.now() >= deadline;
-  if (options?.keepProgress && compatible.length > 96) {
+  if (options?.keepProgress && !options.probability && compatible.length > 96) {
     compatible = compatible.sort((a, b) => b.hypothesis.weight - a.hypothesis.weight).slice(0, 96);
     diagnostics.limited = true;
   }
-  if ((reconstructionIncomplete && !(options?.allowPartialReconstruction && compatible.length)) ||
+  if ((options?.probability && diagnostics.limited) ||
+      (reconstructionIncomplete && !(options?.allowPartialReconstruction && compatible.length)) ||
       (observedModel && compatible.length > 96)) {
     return { status: 'incomplete', reason: 'Matchförloppet överskred budgeten för att verifiera alla scenarier', cutoff };
   }
@@ -285,9 +305,34 @@ export function recommend(model: Model, raw: unknown, context: Parameters<typeof
       'Den offentliga loggen stämde inte med något av de simulerade startlägena';
     return { status: 'unmatched', reason, cutoff, unknownEvent: diagnostics.unknownEvent };
   }
-  if (observedModel && checkpoint && cutoff.requestId !== null && (!cached || cached.requestId < cutoff.requestId)) {
+  if (observedModel && checkpoint && !reconstructionIncomplete && !diagnostics.limited &&
+      cutoff.requestId !== null && (!cached || cached.requestId < cutoff.requestId)) {
     checkpoint.latest = { model, events: observation.events, requestId: cutoff.requestId, candidates: compatible.map(({ battle, hypothesis }) =>
       ({ hypothesis, battle: Battle.fromJSON(structuredClone(battle.toJSON())) })) };
+  }
+  if (options?.neural) {
+    const { neural } = options;
+    if (options.probability) {
+      const experiment = options.probability;
+      experiment.onReady?.();
+      const search = probabilityDecision(compatible, model.side, neural, started + experiment.budgetMs,
+        progress => experiment.onProgress?.(progress, cutoff));
+      const metadata = { format, phase, cutoff, compatible: compatible.length, neuralGeneration: neural.generation,
+        analysisOnly: true as const, probability: search?.probability,
+        elapsedMs: Math.round(performance.now() - started) };
+      if (!search?.recommendation) return { ...metadata, status: 'incomplete',
+        reason: search ? 'Sannolikhetsanalysen kunde inte styrka ett val inom budgeten.' : 'Inget gemensamt lagligt val att värdera.' };
+      return { ...metadata, status: 'complete', recommendation: search.recommendation };
+    }
+    const search = neuralDecision(compatible, model.side, neural,
+      moveDecisionSeed(observation.source.room, model.side, cutoff.turn, cutoff.requestId), options.searchMs ?? 8_000, options.onSearch);
+    if (!search || search.incomplete) return { status: 'incomplete', reason: search ?
+      'Nätet har ännu inte värderat alla dragpar i sökningen' : 'Inget gemensamt lagligt val att värdera', cutoff };
+    return { status: 'complete', format, phase, cutoff, compatible: compatible.length,
+      recommendation: search.recommendation, neuralGeneration: neural.generation, coverage: search.coverage,
+      ...(observedModel ? { modelBasis: observedOpening ? 'observed-opening' : 'observed-continuation',
+        reusedObservation: reused.length > 0, reconstructionPartial: reconstructionIncomplete || Boolean(diagnostics.limited),
+        elapsedMs: Math.round(performance.now() - started) } : {}) };
   }
   if (phase === 'teampreview') {
     const ranking = rankPreview({ schemaVersion: 1, own: model.own, visible,

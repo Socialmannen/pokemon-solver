@@ -8,6 +8,8 @@ import { applyStep, publicLog, start, type Set } from '../coach';
 import catalog from '../catalogs/reg-md-doubles.json';
 import { chooseExpectedMove, moveCoverage, moveDecisionSeed, probeMoveAlternatives } from '../move-ranking';
 import { fixturesModel } from './fixtures';
+import { continueFromObservation } from '../observed-turns';
+import { publicProtocol } from '../extension/protocol.mjs';
 
 const row = (action: string, score: number, reply = 'r1', setId = 'a', setWeight = 1, opponentReplyWeight = 1): Outcome =>
   ({ ownPair: action, ownProtocol: action, opponentReply: reply, replyProtocol: reply, setId, score, setWeight, opponentReplyWeight });
@@ -130,4 +132,47 @@ test('a same-target probe brings High Horsepower into the shortlist against heal
   };
   expect(rankAt(65)).toBe(coverageMove);
   expect(rankAt(5)).toBe(baselineMove);
+});
+
+test('Heat Wave models Flash Fire on each target, including activation and an already charged target', () => {
+  const attacker = species('Heatran');
+  const heatran = { ...species('Heatran'), moves: ['Heat Wave', 'Stealth Rock', 'Earth Power', 'Protect'] } as Set;
+  const immunePartner = { ...species('Froslass'), species: 'Armarouge', ability: 'Flash Fire', item: '',
+    moves: ['Reflect'] } as Set;
+  const vulnerablePartner = { ...species('Rillaboom'), moves: ['Swords Dance'] } as Set;
+  const opening = (partner: Set, ability = heatran.ability) => {
+    const battle = start([attacker, species('Froslass'), ...fixturesModel.own.slice(2)],
+      [{ ...heatran, ability }, partner, ...fixturesModel.hypotheses[0]!.opponent.slice(2)], 'p1', [4, 3, 2, 1]);
+    applyStep(battle, { p1: 'team 1234', p2: 'team 1234' });
+    return battle;
+  };
+
+  const immune = opening(immunePartner);
+  const p1 = 'move 1, move 4';
+  const p2 = 'move 2, move 1';
+  const legal = enumerateChoices(immune, 'p1', true);
+  expect(legal.some(choice => choice.protocol === p1)).toBe(true);
+  expect(legal.some(choice => choice.protocol === 'move 3 1, move 4')).toBe(true);
+
+  const stay = { id: 'Hazards and Reflect', protocol: p2, weight: 1 };
+  const shortlist = probeMoveAlternatives('p1', { setId: 'flash-fire', battle: immune.toJSON(), opponentChoices: [stay] },
+    legal, legal.filter(choice => choice.protocol === p1), 4, 2_000);
+  expect(shortlist.some(choice => choice.protocol === 'move 3 1, move 4')).toBe(true);
+
+  const first = Battle.fromJSON(structuredClone(immune.toJSON()));
+  applyStep(first, { p1, p2 });
+  expect(first.p2.active[0]!.hp).toBe(first.p2.active[0]!.maxhp);
+  expect(publicLog(first)).toContain('|-start|p2a: Heatran|ability: Flash Fire');
+
+  applyStep(first, { p1: 'move 1, move 3', p2 });
+  const events = publicProtocol(publicLog(first));
+  expect(events).toContain('|-immune|p2a: Heatran|[from] ability: Flash Fire');
+  expect(continueFromObservation(immune, events, Infinity).some(state =>
+    state.p2.active[0]!.ability === 'flashfire' && Boolean(state.p2.active[0]!.volatiles.flashfire))).toBe(true);
+  expect(continueFromObservation(opening(immunePartner, 'Flame Body'), events, Infinity)).toHaveLength(0);
+
+  const mixed = opening(vulnerablePartner);
+  applyStep(mixed, { p1, p2 });
+  expect(mixed.p2.active[0]!.hp).toBe(mixed.p2.active[0]!.maxhp);
+  expect(mixed.p2.active[1]!.hp).toBeLessThan(mixed.p2.active[1]!.maxhp);
 });

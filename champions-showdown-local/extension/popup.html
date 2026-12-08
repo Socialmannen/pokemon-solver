@@ -13,6 +13,8 @@
   <section id="training" hidden>
     <p>Experimentell rådgivning för orankad träning med införstådd motståndare.</p>
     <label id="team-choice" hidden>Sparat lag <select id="saved-team"></select></label>
+    <label><input id="skip-animations" type="checkbox"> Hoppa över animationer med boten</label>
+    <button id="autoplay" type="button" title="Aktivera bara på botens sida i en orankad direktutmaning där båda känner till boten." disabled>Spela som bot</button>
     <button id="solve" disabled>Lös</button>
   </section>
   <form id="from-file" hidden>
@@ -20,6 +22,11 @@
     <input id="capture-file" type="file" accept=".json,.log,.txt" required>
     <button>Analysera fil</button>
   </form>
+  <section id="analysis-progress" aria-label="Analysstatus" hidden>
+    <p id="analysis-stage" role="status"></p>
+    <progress id="analysis-bar" aria-label="Analysens framsteg"></progress>
+    <p id="analysis-detail"></p>
+  </section>
   <pre id="result" role="status" aria-live="polite"></pre>
   <details id="own-roster" hidden>
     <summary>Mitt lag · värden från Showdown</summary>

@@ -1,6 +1,6 @@
 // This function runs only in the explicitly selected tab. Keep it self-contained
 // so Chromium can execute it in the page's main world without adding a listener.
-export function readStandardClient(allowedCommands, official, statusOnly = false) {
+export function readStandardClient(allowedCommands, official, statusOnly = false, submission = null, playback = null) {
   if (official ? location.origin !== official.origin :
     location.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(location.hostname)) return null;
   const unavailable = (reason, scope) => official || statusOnly
@@ -20,8 +20,20 @@ export function readStandardClient(allowedCommands, official, statusOnly = false
   const scope = ['p1', 'p2'].includes(side) ? { room: room.id, side } : undefined;
   const battle = room.battle;
   const queue = battle?.stepQueue;
+  if (statusOnly && scope && request?.side?.id === side && Number.isSafeInteger(request.rqid)) {
+    scope.requestId = request.rqid;
+    if (Array.isArray(queue) && queue.length <= 15_000) {
+      scope.choiceErrorAt = queue.findLastIndex(line => typeof line === 'string' &&
+        /^\|error\|\[(?:Invalid|Unavailable) choice\]/.test(line));
+    }
+  }
   if (!connected || (modern && room.connected !== true)) return unavailable('disconnected', scope);
-  if (room.battle?.ended) return unavailable('ended', scope);
+  const autoplayEligible = Boolean(official && battle?.rated === false && Array.isArray(queue) &&
+    queue.length <= 15_000 && !queue.some(line => typeof line === 'string' && /^\|(?:rated|tournament)(?:\||$)/.test(line)));
+  const botRoom = autoplayEligible && scope && playback?.room === room.id && playback.side === side;
+  if (statusOnly && botRoom && playback.skip && !battle.ended && battle.currentStep < queue.length &&
+      battle.seeking !== Infinity && typeof battle.seekTurn === 'function') battle.seekTurn(Infinity);
+  if (battle?.ended) return unavailable('ended', scope);
   if (!['p1', 'p2'].includes(side) || request?.side?.id !== side || request.wait ||
       !Number.isSafeInteger(request.rqid) || request.rqid < 0 || !Array.isArray(request.side.pokemon)) {
     const ots = official && Array.isArray(queue) && queue.length <= 15_000 &&
@@ -42,7 +54,9 @@ export function readStandardClient(allowedCommands, official, statusOnly = false
   if (!Array.isArray(queue) || !Number.isSafeInteger(battle.currentStep) || queue.length > 15_000) return unavailable('log', scope);
   const phase = request.teamPreview === true ? 'teampreview' :
     request.forceSwitch?.includes(true) ? 'switch' : request.active?.length === 2 ? 'move' : null;
-  if (battle.currentStep < queue.length && !(official && phase === 'teampreview' &&
+
+  // A background tab can stop animating while it continues receiving the log and own request.
+  if (!botRoom && battle.currentStep < queue.length && !(official && phase === 'teampreview' &&
       queue.slice(battle.currentStep).every(line => typeof line === 'string' &&
         /^\|uhtml(?:change)?\|otsrequest\|/.test(line)))) return unavailable('catchup', scope);
   const chosen = request.maxChosenTeamSize ?? request.maxTeamSize ?? request.chosenTeamSize;
@@ -55,7 +69,7 @@ export function readStandardClient(allowedCommands, official, statusOnly = false
   if (statusOnly) {
     if (!phase) return unavailable('request', scope);
     const turn = Number(queue.findLast(line => typeof line === 'string' && line.startsWith('|turn|'))?.slice(6) ?? 0);
-    return { room: room.id, side, turn, requestId: request.rqid, phase };
+    return { ...scope, turn, phase, autoplayEligible };
   }
 
   const pick = (value, names) => Object.fromEntries(names.filter(name => ['string', 'number', 'boolean'].includes(typeof value?.[name]))
@@ -110,5 +124,53 @@ export function readStandardClient(allowedCommands, official, statusOnly = false
     visible.push(fields.join('|'));
   }
   const turn = Number(visible.findLast(line => line.startsWith('|turn|'))?.slice(6) ?? 0);
-  return { room: room.id, side, turn, lines: visible, request: own };
+  const view = { room: room.id, side, turn, lines: visible, request: own };
+  // Chromium may reorder object keys at the extension boundary.
+  if (!submission) return official ? { ...view, snapshot: JSON.stringify(view) } : view;
+  // Compare and submit in the same page task so a new request cannot arrive between them.
+  if (!autoplayEligible || JSON.stringify(view) !== submission.snapshot ||
+      typeof submission.protocol !== 'string') return null;
+  const protocol = submission.protocol;
+  if (phase === 'teampreview') {
+    const order = /^team ([1-6]{4})$/.exec(protocol)?.[1];
+    if (!order || new Set(order).size !== 4) return null;
+  } else {
+    const actions = protocol.split(', ');
+    const bench = new Set();
+    let megas = 0;
+    if (actions.length !== 2 || !actions.every((action, slot) => {
+      const current = own.active?.[slot];
+      const replacement = phase === 'switch' && own.forceSwitch?.[slot];
+      if (action === 'pass') return phase === 'switch' ? !replacement ||
+        own.side.pokemon.filter(mon => !mon.active && !mon.condition?.endsWith(' fnt')).length <
+          own.forceSwitch.filter(Boolean).length : phase === 'move' && !current;
+      const change = /^switch ([1-6])$/.exec(action);
+      if (change) {
+        const index = Number(change[1]) - 1;
+        const mon = own.side.pokemon[index];
+        if (!mon || mon.active || !mon.condition || mon.condition.endsWith(' fnt') || bench.has(index) ||
+            !(replacement || phase === 'move' && current && !current.trapped)) return false;
+        bench.add(index);
+        return true;
+      }
+      const move = /^move ([1-9]\d*)(?: (-?[12]))?( mega)?$/.exec(action);
+      const option = move && current?.moves[Number(move[1]) - 1];
+      return Boolean(phase === 'move' && option && !option.disabled && (option.pp ?? 1) > 0 &&
+        (!move[3] || current.canMegaEvo && ++megas === 1));
+    })) return null;
+  }
+  const logThrough = queue.length;
+  // The text-command parser can consume a complete move pair locally, for
+  // example when it has already inserted its own pass for a fainted slot.
+  if (modern && typeof room.sendDirect === 'function' && choices) {
+    room.sendDirect('/choose ' + protocol + '|' + request.rqid);
+    choices.serializedChoice = protocol;
+    room.updateChoiceNotification?.();
+    room.update?.(null);
+  } else if (!modern && typeof room.endTurn === 'function' && typeof room.sendDecision === 'function') {
+    room.choice = phase === 'teampreview' ? { teamPreview: [...protocol.slice(5)].map(Number) } :
+      { choices: protocol.split(', ') };
+    room.endTurn();
+  } else return null;
+  return { submitted: true, logThrough };
 }

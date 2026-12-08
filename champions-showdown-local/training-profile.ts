@@ -2,6 +2,7 @@ import { Teams } from '../champions-coach/node_modules/pokemon-showdown/dist/sim
 import { TeamValidator } from '../champions-coach/node_modules/pokemon-showdown/dist/sim/team-validator.js';
 import pool from '../champions-coach/examples/self-play-pool.json';
 import bundledCatalog from './catalogs/reg-md-doubles.json';
+import { preferObserved } from '../champions-coach/src/observed-sets';
 import { formatid, other, revision, start, type Model, type Set } from './coach';
 import { format, readObservation, version } from './extension/protocol.mjs';
 
@@ -85,20 +86,21 @@ function sheetVariants(sheet: Set, candidates: WeightedSet[]): WeightedSet[] {
   const matched = candidates.filter(set => id(set.item ?? '') === id(sheet.item ?? '') &&
     id(set.ability ?? '') === id(sheet.ability ?? '') && moves(set) === moves(sheet) &&
     (!sheet.nature || id(set.nature ?? '') === id(sheet.nature)) && (!sheet.gender || !set.gender || set.gender === sheet.gender));
-  if (matched.length) return matched.map(set => ({ ...set, ...sheet, evs: set.evs }));
+  if (matched.length) return matched.map(set => ({ ...set, ...sheet, evs: set.evs, ivs: set.ivs }));
   // The sheet omits stat points. Use a catalog spread for this species when
   // available and an explicit zero-point baseline otherwise.
   return [{ ...sheet, nature: sheet.nature || candidates[0]?.nature || 'Hardy',
     evs: candidates[0]?.evs ?? {}, weight: 1 }];
 }
 
-export function trainingCatalog(input?: { format: string; opponentSets: CatalogSet[] }) {
+export function trainingCatalog(input?: { format: string; opponentSets: CatalogSet[] }, observed: CatalogSet[] = []) {
   if (input && (input.format !== format || !Array.isArray(input.opponentSets))) {
     throw new Error('Använd en Reg M-D-katalog från champions-coach import:sets.');
   }
   const entries: CatalogSet[] = input
     ? input.opponentSets.filter(set => set?.completeness === 'complete')
-    : [...pool.entries.map(set => ({ ...set, weight: set.setWeight })), ...bundledCatalog.opponentSets as CatalogSet[]];
+    : preferObserved([...pool.entries.map(set => ({ ...set, weight: set.setWeight })),
+      ...bundledCatalog.opponentSets as CatalogSet[]], observed);
   const bySpecies = new Map<string, WeightedSet[]>();
   for (const set of entries) {
     if (!complete(set) || !Number.isFinite(set.weight) || set.weight <= 0 || set.weight > 1 ||

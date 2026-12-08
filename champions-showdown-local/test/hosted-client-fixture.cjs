@@ -11,7 +11,7 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
   const mock = (id, capture) => {
     const fixture = { id, connected: true, side: { id: capture.side }, choices: { choices: [] },
       request: { ...capture.own.request, rqid: 19, opponent: 'PRIVATE_SET' },
-      battle: { stepQueue: capture.lines, currentStep: capture.lines.length, ended: false } };
+      battle: { stepQueue: capture.lines, currentStep: capture.lines.length, ended: false, rated: false } };
     const list = team ? [{ format: 'gen9championsvgc2026regmd', packedTeam: team }] : [];
     return '<script>globalThis.PS = ' + JSON.stringify({
       connection: { connected: true }, room: fixture, teams: { list },
@@ -157,7 +157,7 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
       room.request = room.previewRequest;
     });
     await popup.waitForFunction(() => document.querySelector('#decision-status').textContent === 'Lagval · tur 0');
-    assert.equal(await popup.locator('input[type=checkbox]').count(), 0);
+    assert.equal(await popup.locator('#skip-animations').count(), 1);
     await coach.stop();
     const unavailable = popup.waitForEvent('requestfailed', request => request.url() === coachOrigin + '/training');
     await clickSolve();
@@ -184,14 +184,15 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
     assert.equal(output.hypothesisSource, 'open-team-sheet');
     assert.equal(output.ownTeamSource, 'showdown-teambuilder');
     assert.equal(output.recommendation.protocol.split(', ').length, 2);
-    const { lottery, heuristic } = output.recommendation;
-    assert.ok(lottery.best - heuristic <= lottery.tolerance + 1e-9);
+    assert.ok(Number.isSafeInteger(output.neuralGeneration));
+    assert.ok(Number.isFinite(output.recommendation.value));
+    assert.equal(output.recommendation.lottery, undefined);
     assert.ok(output.coverage.ownPairs > 0);
     assert.ok(output.coverage.replyPairsPerScenario[0] >= 2);
     assert.ok(output.coverage.samplesPerBranch >= 2);
     await current();
     assert.ok((await popup.locator('#result').textContent()).includes(output.recommendation.label));
-    assert.match(await popup.locator('#result').textContent(), /Förväntat positionsvärde.*poäng/);
+    assert.match(await popup.locator('#result').textContent(), /Värdenät generation .*förväntat nätvärde/);
 
     await mutate(() => { PS.room.choices.current = { move: 1 }; });
     await previous();
@@ -211,10 +212,10 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
         await new Promise(resolve => setTimeout(resolve, 13_000));
       }
       const protocol = rqid === 25 ? 'move 1 2, move 1 1' : request.mode === 'switch' ? 'switch 3, pass' : 'move 1 1, move 1 1';
-      await route.fulfill({ json: { status: 'complete', cutoff: observation.cutoff, phase: request.mode,
-        recommendation: { protocol, label: 'Fiktivt råd ' + rqid }, compatible: 1 } }).catch(() => {});
+      await route.fulfill({ json: { status: 'complete', neuralGeneration: 1, cutoff: observation.cutoff, phase: request.mode,
+        recommendation: { protocol, value: 0, label: 'Fiktivt råd ' + rqid }, compatible: 1 } }).catch(() => {});
     });
-    const next = (kind, rqid, turn) => page.evaluate(({ kind, rqid, turn }) => {
+    const next = (kind, rqid, turn, holdAnimation = false) => page.evaluate(({ kind, rqid, turn, holdAnimation }) => {
       const { battle, request } = PS.room;
       PS.room.choices = { choices: [] };
       request.rqid = rqid;
@@ -223,9 +224,9 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
       else if (request.active[0].moves[0].target === 'unknown') request.active[0].moves[0].target = 'normal';
       if (turn) {
         battle.stepQueue.push('|turn|' + turn);
-        battle.currentStep = battle.stepQueue.length;
+        if (!holdAnimation) battle.currentStep = battle.stepQueue.length;
       }
-    }, { kind, rqid, turn });
+    }, { kind, rqid, turn, holdAnimation });
     const waitForResult = async text => {
       try {
         await popup.waitForFunction(text => document.querySelector('#result').textContent.includes(text), text, { timeout: 12_000 });
@@ -317,6 +318,90 @@ async function verifyHostedFixture(browser, snapshot, preview, team, coachOrigin
     await waitForResult('Matchen eller spelarsidan ändrades');
     assert.equal(await popup.locator('#previous').isHidden(), true);
     assert.equal(trainingRequests, seen);
+    await page.goto(official);
+    await page.bringToFront();
+    await mutate(() => {
+      globalThis.sentChoices = [];
+      PS.room.sendDirect = command => sentChoices.push(command);
+      globalThis.skips = 0;
+      PS.room.battle.seekTurn = end => {
+        if (end !== Infinity) throw new Error('Expected native skip-to-end');
+        skips++;
+        PS.room.battle.currentStep = PS.room.battle.stepQueue.length;
+      };
+    });
+    await popup.evaluate(() => {
+      globalThis.restoreFetch = globalThis.fetch;
+      globalThis.streams = new Map();
+      globalThis.fetch = async (_url, init) => {
+        const { observation } = JSON.parse(init.body);
+        const id = observation.cutoff.requestId;
+        return new Response(new ReadableStream({
+          start(controller) {
+            streams.set(id, (type, status) => {
+              const event = { type, report: { status, neuralGeneration: 1, cutoff: observation.cutoff, phase: observation.own.request.mode,
+                recommendation: { protocol: 'move 1 1, move 1 1', value: 0, label: 'Bot fixture ' + id } } };
+              controller.enqueue(new TextEncoder().encode(JSON.stringify(event) + '\n'));
+              if (type === 'done') controller.close();
+            });
+          },
+        }), { headers: { 'Content-Type': 'application/x-ndjson' } });
+      };
+    });
+    const commands = () => mutate(() => globalThis.sentChoices);
+    const waitForStream = id => popup.waitForFunction(id => globalThis.streams.has(id), id);
+    const updateBot = (id, type, status) => popup.evaluate(
+      ([id, type, status]) => streams.get(id)(type, status), [id, type, status]);
+    const botButton = popup.locator('#autoplay');
+    await popup.waitForFunction(() => !document.querySelector('#autoplay').disabled);
+    await botButton.evaluate(button => button.click());
+    await waitForStream(19);
+    await updateBot(19, 'progress', 'preliminary');
+    await updateBot(19, 'progress', 'complete');
+    await waitForResult('slutresultatet');
+    assert.deepEqual(await commands(), []);
+    await updateBot(19, 'done', 'complete');
+    await waitForResult('Valet lämnat. Väntar');
+    assert.deepEqual(await commands(), ['/choose move 1 1, move 1 1|19']);
+    await next('move', 20, 2, true);
+    await waitForStream(20);
+    assert.equal(await mutate(() => globalThis.skips), 0);
+    await updateBot(20, 'done', 'preliminary');
+    await waitForResult('Inget simulerat slutsvar');
+    await popup.locator('#skip-animations').evaluate(box => { box.checked = true; });
+    await popup.waitForFunction(() => document.querySelector('#decision-status').textContent.endsWith('tur 2'));
+    await page.waitForFunction(() => globalThis.skips === 1);
+    assert.equal((await commands()).length, 1);
+    await next('move', 21, 3);
+    await waitForStream(21);
+    await updateBot(21, 'done', 'complete');
+    await waitForResult('Valet lämnat. Väntar');
+    await mutate(() => {
+      const room = PS.room;
+      room.choices = { choices: [] };
+      room.battle.stepQueue.push('|error|[Invalid choice] Fixture refusal');
+      room.battle.currentStep = room.battle.stepQueue.length;
+    });
+    await waitForResult('Showdown avvisade valet');
+    assert.equal((await commands()).length, 2);
+
+    await next('move', 22, 4);
+    await popup.waitForFunction(() => document.querySelector('#decision-status').textContent.endsWith('tur 4') &&
+      !document.querySelector('#autoplay').disabled);
+    await botButton.evaluate(button => button.click());
+    await waitForStream(22);
+    await mutate(() => { PS.room.battle.ended = true; });
+    await updateBot(22, 'done', 'complete');
+    await popup.waitForFunction(() => document.querySelector('#decision-status').textContent.includes('avslutad'));
+    assert.equal((await commands()).length, 2);
+    await mutate(() => { PS.room.battle.ended = false; PS.room.battle.rated = 'Tournament battle'; });
+    await next('move', 23, 5);
+    await popup.waitForFunction(() => document.querySelector('#decision-status').textContent.endsWith('tur 5'));
+    assert.ok(await botButton.isDisabled());
+    await popup.evaluate(() => { globalThis.fetch = globalThis.restoreFetch; });
+    console.log(JSON.stringify({ hostedAutoplayFixture: true, waitsForDone: true, skipsPreliminary: true,
+      noCommandAfterEnd: true, rejectionShown: true, tournamentBlocked: true, optionalAnimationSkip: true }));
+
     console.log(JSON.stringify({ officialTrainingFixture: true, preview: first.recommendation.protocol,
       recommendation: output.recommendation.protocol, automaticRequests: mocked, staleAndTimeout: true,
       unknownTargets: true, pause: true, unsupportedHost: true, engineStartedAfterSolve: true }));

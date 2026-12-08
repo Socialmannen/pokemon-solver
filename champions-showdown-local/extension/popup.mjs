@@ -1,4 +1,4 @@
-import { trainingSession } from './training-session.mjs';
+import { trainingSession, trainingStatusText } from './training-session.mjs';
 import { publicProtocol } from './protocol.mjs';
 import { activeCapture, activeDecisionStatus, activeStandardClient, decisionKey, requestAdvice, requestInspection,
   requestTrainingAdvice } from './transport.mjs';
@@ -6,8 +6,28 @@ import { activeOfficialReplay } from './official-replay.mjs';
 import { activeBattleTeams, activeContext, matchSavedTeam, saveTeambuilder, savedTeams } from './page-context.mjs';
 
 const result = document.querySelector('#result');
+const progressPanel = document.querySelector('#analysis-progress');
+const progressStage = document.querySelector('#analysis-stage');
+const progressBar = document.querySelector('#analysis-bar');
+const progressDetail = document.querySelector('#analysis-detail');
+let currentAnalysis;
+
+function showAnalysisProgress() {
+  progressPanel.hidden = !currentAnalysis;
+  if (!currentAnalysis) return;
+  const { title, detail } = trainingStatusText(currentAnalysis);
+  if (progressStage.textContent !== title) progressStage.textContent = title;
+  progressDetail.textContent = detail;
+  const { completed, total } = currentAnalysis.status;
+  if (Number.isSafeInteger(completed) && Number.isSafeInteger(total) && total > 0) {
+    progressBar.max = total;
+    progressBar.value = completed;
+  } else progressBar.removeAttribute('value');
+}
 const statusLine = document.querySelector('#decision-status');
 const solve = document.querySelector('#solve');
+const autoplay = document.querySelector('#autoplay');
+const skipAnimations = document.querySelector('#skip-animations');
 const history = document.querySelector('#previous');
 const rosterPanel = document.querySelector('#own-roster');
 const rosterStats = document.querySelector('#own-roster-stats');
@@ -38,7 +58,7 @@ function showOwnTeam(input) {
 }
 
 const training = trainingSession({
-  read: () => activeStandardClient(tabs, chrome.scripting, true),
+  read: () => activeStandardClient(tabs, chrome.scripting, true, training.playback),
   requestAdvice: async (capture, team, signal, authorize, updates) => {
     const { input, verify } = capture;
     const site = team ? [] : await activeBattleTeams(tabs, chrome.scripting, capture).catch(() => []);
@@ -46,14 +66,17 @@ const training = trainingSession({
     await verify();
     if (!authorize()) return null;
     showOwnTeam(input);
-    return requestTrainingAdvice(input, true, (url, options) => fetch(url, { ...options, signal }), saved, site, updates);
+    return requestTrainingAdvice(input, true, (url, options) => fetch(url, { ...options, signal }), saved, site, { ...updates, neural: true });
   },
   write: (report, textOnly = false) => {
     const text = typeof report === 'string' ? report : reportText(report);
     if (!textOnly) result.textContent = text;
     return text;
   },
-  render: ({ running, previous }) => {
+  render: ({ running, previous, analysis }) => {
+    currentAnalysis = analysis;
+    showAnalysisProgress();
+    autoplay.disabled = running || !displayedStatus?.autoplayEligible || !decisionKey(displayedStatus);
     solve.textContent = running ? 'Pausa' : 'Lös';
     solve.disabled = !running && !decisionKey(displayedStatus);
     history.hidden = !previous;
@@ -89,6 +112,9 @@ function reportText(report) {
       report.fallbackReason ? 'Simuleringen gav inget råd. ' + report.fallbackReason : '',
       report.unknownEvent ? 'Okänd händelse på tur ' + report.unknownEvent.turn + ' (' + report.unknownEvent.kind + ').' : '',
       report.hypothesisSource === 'bundled-assumptions' ? 'Motståndarens set bygger på antaganden från den medföljande katalogen.' : '',
+      report.hypothesisSource === 'smogon-marginals' ? 'Setvikterna uppskattas från Smogons separata frekvenser.' : '',
+      report.hypothesisSource === 'smogon-regmc-proxy' ? 'Setvikterna uppskattas från Smogon Reg M-C. Seten har kontrollerats för Reg M-D.' : '',
+      report.hypothesisSource === 'pokepaste-frequencies' ? 'Setfrekvenser från de importerade PokéPaste-lagen används där underlag finns.' : '',
       report.hypothesisSource === 'local-set-catalog' ? 'Motståndarens set bygger på den lokala katalogen. Lagkombinationerna är hypoteser.' : '',
       report.hypothesisSource === 'open-team-sheet' ? 'Motståndarens öppna lagblad används. Statspoängen är antaganden.' : '',
       report.hypothesisSource === 'damage-adjusted' ? 'Skadan stämde med alternativa antaganden om motståndarens set.' : '',
@@ -96,6 +122,8 @@ function reportText(report) {
       report.analysisOngoing ? 'Analysen fortsätter i bakgrunden.' : '',
       report.modelBasis === 'observed-opening' ? 'Tur ett utifrån synlig öppning. Motståndarens set och reserver är hypoteser.' : '',
       report.modelBasis === 'observed-continuation' ? 'Bygger på den offentliga matchloggen. Motståndarens set och reserver är hypoteser.' : '',
+      !report.probability && report.neuralGeneration ? 'Värdenät generation ' + report.neuralGeneration +
+        ' · förväntat nätvärde ' + recommendation.value.toFixed(2) : '',
       recommendation.lottery ? 'Förväntat positionsvärde ' + recommendation.heuristic.toFixed(2) +
         ' · bäst ' + recommendation.lottery.best.toFixed(2) + ' poäng' : '',
       report.coverage?.replyPairsPerScenario ? report.coverage.ownPairs + ' egna dragpar · ' +
@@ -103,8 +131,12 @@ function reportText(report) {
         report.coverage.samplesPerBranch + ' slumputfall per kombination.' :
         report.coverage?.scope === 'shortlisted-move-pairs'
         ? 'Upp till ' + report.coverage.maxPairsPerSide + ' föreslagna dragpar per sida.' : '',
+      report.probability?.certified ? 'Värdenät generation ' + report.neuralGeneration + ' · nätvärde mellan ' + report.probability.certified.lower.toFixed(2) + ' och ' +
+        report.probability.certified.upper.toFixed(2) + ' · experimentell skrivskyddad analys.' : '',
   ].filter(Boolean).join('\n') : [
     report.reason ?? 'Inget råd kunde verifieras.',
+    report.probability?.rows.length ? 'Högsta verifierade sannolikhetstäckning för ett dragpar: ' +
+      (100 * Math.max(...report.probability.rows.map(row => 1 - row.remaining))).toFixed(2) + ' %.' : '',
     report.analysisOngoing ? 'Analysen fortsätter i bakgrunden.' : '',
   ].filter(Boolean).join('\n');
 }
@@ -220,7 +252,9 @@ async function updateDecisionStatus() {
   markerInFlight = true;
   const stamp = contextGeneration;
   try {
-    const status = await activeDecisionStatus(tabs, chrome.scripting, activeKind === 'official').catch(() => null);
+    const playback = training.playback;
+    const status = await activeDecisionStatus(tabs, chrome.scripting, activeKind === 'official',
+      playback && { ...playback, skip: skipAnimations.checked }).catch(() => null);
     if (stamp !== contextGeneration) return;
     const key = decisionKey(status);
     if (decisionKey(displayedStatus) !== key) {
@@ -242,6 +276,7 @@ async function updateDecisionStatus() {
     statusLine.textContent = key ? phases[status.phase] + ' · tur ' + status.turn : explanation[status?.unavailable] ??
       'Väntar på ett eget val i den aktiva matchfliken.';
     if (!training.running) solve.disabled = !key || activeKind !== 'official';
+    autoplay.disabled = training.running || !key || activeKind !== 'official' || !status?.autoplayEligible;
     if (activeKind === 'official') await training.observe(status, statusLine.textContent);
     if (activeKind === 'official' && key && rosterKey !== key) {
       const capture = await activeStandardClient(tabs, chrome.scripting, true).catch(() => null);
@@ -277,26 +312,30 @@ chrome.runtime.onMessage.addListener(message => {
   if (message?.type === 'coach-access-granted' && message.windowId === windowId) void updateContext();
 });
 const statusTimer = setInterval(updateDecisionStatus, 300);
+const progressTimer = setInterval(showAnalysisProgress, 1000);
 void updateContext();
 
-solve.addEventListener('click', async () => {
+async function startTraining(playAutomatically) {
   if (training.running) {
-    training.pause('Rådgivningen är pausad.');
+    training.pause('Pausad.');
     return;
   }
   const shown = decisionKey(displayedStatus);
   if (!shown || activeKind !== 'official') return;
   const stamp = contextGeneration;
   const status = await activeDecisionStatus(tabs, chrome.scripting, true).catch(() => null);
-  if (stamp !== contextGeneration || decisionKey(status) !== shown || training.running) return;
+  if (stamp !== contextGeneration || decisionKey(status) !== shown || training.running || (playAutomatically && !status?.autoplayEligible)) return;
   stopWatching?.();
   ++generation;
-  training.start(status, teams.value);
-});
+  training.start(status, teams.value, playAutomatically);
+}
+solve.addEventListener('click', () => void startTraining(false));
+autoplay.addEventListener('click', () => void startTraining(true));
 addEventListener('pagehide', () => {
   training.clear();
   stopWatching?.();
   clearInterval(statusTimer);
+  clearInterval(progressTimer);
 });
 
 document.querySelector('#from-file').addEventListener('submit', event => {

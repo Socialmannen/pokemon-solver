@@ -25,7 +25,14 @@ async function boundCoach(process: ReturnType<typeof spawnCoach>) {
     const ready = await Promise.race([reader.read(), Bun.sleep(5000).then(() => null)]);
     const origin = new TextDecoder().decode(ready?.value).match(/Local coach listening at (http:\/\/127\.0\.0\.1:\d+)/)?.[1];
     if (!origin) throw new Error('Testservern startade inte');
-    const transport = (address: string, init?: RequestInit) => fetch(address.replace(defaultOrigin, origin), init);
+    // These fixtures also lock the behavior of the historical analysis API.
+    const transport = (address: string, init?: RequestInit) => {
+      if (address.endsWith('/training') && typeof init?.body === 'string') {
+        const input = JSON.parse(init.body);
+        init = { ...init, body: JSON.stringify({ evaluation: 'legacy', ...input }) };
+      }
+      return fetch(address.replace(defaultOrigin, origin), init);
+    };
     return { origin, transport };
   } finally {
     reader.releaseLock();
@@ -127,7 +134,13 @@ test('the Reg M-D catalog yields legal preview and turn-one advice through --opp
 }, 15_000);
 
 test('a later turn can offer a preliminary legal pair when an opponent model fails, but never with a mismatched own set', async () => {
-  const server = spawnCoach(['--official-training']);
+  const folder = await mkdtemp(join(tmpdir(), 'champions-missing-hypothesis-'));
+  const catalogPath = join(folder, 'opponents.json');
+  await Bun.write(catalogPath, JSON.stringify({
+    format: catalog.format,
+    opponentSets: fixturesModel.hypotheses[0]!.opponent.map(set => ({ ...set, completeness: 'complete', weight: 1 })),
+  }));
+  const server = spawnCoach(['--official-training', '--opponents', catalogPath]);
   try {
     const { transport } = await boundCoach(server);
     const model = { ...fixturesModel, source: {
@@ -157,6 +170,7 @@ test('a later turn can offer a preliminary legal pair when an opponent model fai
   } finally {
     server.kill();
     await server.exited;
+    await rm(folder, { recursive: true, force: true });
   }
 }, 15_000);
 

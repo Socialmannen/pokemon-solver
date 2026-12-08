@@ -1,7 +1,8 @@
 import type { TrainingJob, TrainingUpdate } from './training-worker';
 
 export function backgroundTraining(job: TrainingJob, source: Record<string, string>, signal: AbortSignal,
-  onComplete?: (report: TrainingUpdate['report']) => void) {
+  onComplete?: (report: Extract<TrainingUpdate, { report: unknown }>['report']) => void,
+  onCheckpoint?: (checkpoint: NonNullable<Extract<TrainingUpdate, { report: unknown }>['checkpoint']>) => void) {
   const encoder = new TextEncoder();
   const worker = new Worker(new URL('./training-worker.ts', import.meta.url).href);
   let stop = () => worker.terminate();
@@ -29,6 +30,11 @@ export function backgroundTraining(job: TrainingJob, source: Record<string, stri
       write({ type: 'working' });
       worker.onmessage = ({ data }: MessageEvent<TrainingUpdate>) => {
         if (stopped) return;
+        if (data.type === 'status') {
+          write(data);
+          return;
+        }
+        if (data.checkpoint) onCheckpoint?.(data.checkpoint);
         write({ type: data.type, report: { ...source, ...data.report } });
         if (data.type === 'done') {
           close();

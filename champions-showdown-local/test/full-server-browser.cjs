@@ -14,7 +14,8 @@ const checkout = resolve(process.env.CHAMPIONS_OFFICIAL_CLIENT || '');
 const upstream = join(checkout, 'play.pokemonshowdown.com');
 const extension = join(root, 'extension');
 const clientUrl = 'http://127.0.0.1:48733/testclient-new.html?~~127.0.0.1:48732';
-const mega = process.argv.includes('--mega');
+const autoplay = process.argv.includes('--autoplay');
+const mega = autoplay || process.argv.includes('--mega');
 const coachPort = mega ? 48740 : 48731;
 const coachUrl = 'http://127.0.0.1:' + coachPort + '/recommend';
 const format = 'gen9championsvgc2026regmd';
@@ -143,7 +144,7 @@ async function main() {
       if (mega) {
         const { opponentSets } = JSON.parse(await readFile(join(root, 'catalogs', 'reg-md-doubles.json'), 'utf8'));
         const set = name => opponentSets.find(row => row.species === name);
-        model.own[0] = set('Froslass');
+        model.own[0] = set(autoplay ? 'Staraptor' : 'Froslass');
         model.own[2].moves[3] = 'Swords Dance';
         model.hypotheses = model.hypotheses.slice(0, 1);
         model.hypotheses[0].opponent[0] = set('Staraptor');
@@ -195,6 +196,33 @@ async function main() {
       }
     }
 
+    if (autoplay) {
+      const { readStandardClient } = await import('../extension/standard-client.mjs');
+      const { publicCommands } = await import('../extension/protocol.mjs');
+      const official = { origin: new URL(clientUrl).origin, formatId: format, tiers: [] };
+      await send(p1, '/choose team 2134|' + first.rqid, first.room);
+      await send(p2, '/choose team 1234', first.room);
+      const one = await decision(p1, 'move');
+      const result = await p1.evaluate(({ source, publicCommands, official }) => {
+        const read = new Function('return (' + source + ')')();
+        const view = read(publicCommands, official);
+        const fakeOut = view.request.active[0].moves.findIndex(move => move.id === 'fakeout') + 1;
+        const tailwind = view.request.active[1].moves.findIndex(move => move.id === 'tailwind') + 1;
+        if (!fakeOut || !tailwind || !view.request.active[1].canMegaEvo) throw Error('Expected Fake Out and Mega Tailwind');
+        const protocol = 'move ' + fakeOut + ' 1, move ' + tailwind + ' mega';
+        return read(publicCommands, official, false, { snapshot: view.snapshot, protocol });
+      }, { source: readStandardClient.toString(), publicCommands, official });
+      assert.equal(result?.submitted, true);
+      await p1.waitForFunction(() => PS.room.choices?.isDone());
+      await send(p2, '/choose move 4, move 4', one.room);
+      await p1.waitForFunction(rqid => PS.room.request?.rqid > rqid, one.rqid);
+      const lines = await p1.evaluate(() => PS.room.battle.stepQueue);
+      assert.ok(lines.some(line => /^\|move\|p1a: .+\|Fake Out\|/.test(line)));
+      assert.ok(lines.some(line => /^\|move\|p1b: .+\|Tailwind\|/.test(line)));
+      assert.ok(lines.some(line => /^\|-mega\|p1b: /.test(line)));
+      console.log(JSON.stringify({ fullServerAutoplay: true, fakeOut: true, megaTailwind: true, nextRequest: true }));
+      return;
+    }
     const previewAdvice = await coach('preview');
     assert.equal(previewAdvice.status, 'complete');
     if (mega) {

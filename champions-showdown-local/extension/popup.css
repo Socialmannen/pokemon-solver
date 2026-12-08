@@ -5,7 +5,17 @@ h1 { font-size: 20px; margin: 0 0 12px; }
 #previous h2 { font-size: 14px; }
 #team-choice { display: block; margin-bottom: 7px; }
 #team-choice[hidden] { display: none; }
+#analysis-progress { margin: 14px 0 0; }
+#analysis-progress p { margin: 4px 0; }
+#analysis-stage { font-weight: 600; }
+#analysis-bar { display: block; width: 100%; }
+#analysis-detail { font-variant-numeric: tabular-nums; }
 form { display: grid; gap: 7px; margin-top: 14px; }
 [hidden] { display: none; }
+#analysis-progress { margin: 14px 0 0; }
+#analysis-progress p { margin: 4px 0; }
+#analysis-stage { font-weight: 600; }
+#analysis-bar { display: block; width: 100%; }
+#analysis-detail { font-variant-numeric: tabular-nums; }
 button { width: fit-content; padding: 5px 10px; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 0; }

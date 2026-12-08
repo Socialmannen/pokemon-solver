@@ -1,4 +1,4 @@
-import { recommend, type Model, type ObservationCheckpoint } from './coach';
+import { recommend, type Model, type ObservationCheckpoint, type PortableCheckpoint } from './coach';
 import { openLocalRoom } from './local-room';
 import { officialCapture, officialFormatId, readObservation, wireObservation } from './extension/protocol.mjs';
 import { importTrainingTeam, MissingOpponentHypotheses, readOpponentSheet, teamFromSite, trainingCatalog, trainingModel } from './training-profile';
@@ -7,12 +7,16 @@ import { flagValue, resolveServerArgs } from './server-settings';
 import { damageHypotheses } from './damage-hypotheses';
 import { logDecision } from './decision-log';
 import { backgroundTraining } from './training-stream';
+import { loadNeuralAdvice } from './neural-advice';
+import { loadObservedSets } from '../champions-coach/src/observed-sets';
+import { loadSmogonPriors } from '../champions-coach/src/smogon-priors';
 
 const hostname = '127.0.0.1';
 const args = await resolveServerArgs(Bun.argv.slice(2));
 if (!args) process.exit(0);
 const inspectOnly = args.includes('--inspect-only');
 const officialTraining = args.includes('--official-training');
+const probabilityAnalysis = Bun.env.CHAMPIONS_PROBABILITY_ANALYSIS === '1';
 const value = (flag: string) => flagValue(args, flag);
 const modelPath = value('--model');
 const teamPath = value('--team');
@@ -27,13 +31,21 @@ if (inspectOnly ? modelPath || teamPath || catalogPath || officialTraining ||
 }
 const model = modelPath ? await Bun.file(modelPath).json() as Model : null;
 const own = teamPath ? importTrainingTeam(await Bun.file(teamPath).text()) : null;
-const catalog = officialTraining && !model ? trainingCatalog(catalogPath ? await Bun.file(catalogPath).json() : undefined) : null;
+const smogon = officialTraining && !model && !catalogPath ? await loadSmogonPriors() : undefined;
+const observed = officialTraining && !model && !catalogPath && !smogon ? await loadObservedSets() : undefined;
+const catalog = officialTraining && !model ?
+  trainingCatalog(catalogPath ? await Bun.file(catalogPath).json() : smogon, observed?.opponentSets) : null;
+const catalogSource = catalogPath ? 'local-set-catalog' : smogon ?
+  (smogon.dataSource.sourceFormat === smogon.dataSource.targetFormat ? 'smogon-marginals' : 'smogon-regmc-proxy') :
+  observed ? 'pokepaste-frequencies' : 'bundled-assumptions';
+let neuralAdvice: ReturnType<typeof loadNeuralAdvice> | undefined;
 let currentTrainingModel: Model | undefined;
 let adaptedTrainingModel: Model | undefined;
 let currentPreview: string | undefined;
 let currentTeam: string | undefined;
 let verifiedSiteTeam: { room: string; side: Model['side']; preview: string; match: Exclude<ReturnType<typeof teamFromSite>, string | null> } | undefined;
 const checkpoint: ObservationCheckpoint = {};
+let probabilityCheckpoint: { model: Model; state: PortableCheckpoint } | undefined;
 const capturePath = value('--capture');
 const saved = capturePath ? await Bun.file(capturePath).json() : null;
 const capture = saved && model ? wireObservation(saved, { ...model.source, side: model.side, ...saved.cutoff,
@@ -90,6 +102,13 @@ const server = Bun.serve({ hostname, port, maxRequestBodySize: 2 * 1024 * 1024, 
         room: state.source.room, side: state.side, visibleEvents: state.events.length,
         opponentSheet: readOpponentSheet(state)?.map(({ species, item, ability, moves, nature }) =>
           ({ species, item, ability, moves, nature })) ?? null });
+      const probability = probabilityAnalysis && body.evaluation !== 'legacy';
+      if (probability && request.headers.get('Accept') !== 'application/x-ndjson') {
+        return reply({ error: 'Sannolikhetsanalysen kräver strömmande NDJSON.' }, 406);
+      }
+      const useNeural = body.evaluation !== 'legacy';
+      const neural = useNeural ? await (neuralAdvice ??= loadNeuralAdvice()).catch(() => undefined) : undefined;
+      if (useNeural && !neural) return reply({ error: 'Det lokala värdenätet saknas eller matchar inte träningsunderlaget.' }, 409);
       const importedTeam = typeof body.savedTeam === 'string' && body.savedTeam.length <= 16_000 ? body.savedTeam : undefined;
       if (model && (model.own?.length !== 6 || !model.hypotheses?.length)) {
         return reply({ error: 'Fyll i egna sex exakta set och minst en komplett motståndarhypotes i training-model.json.' }, 409);
@@ -128,7 +147,7 @@ const server = Bun.serve({ hostname, port, maxRequestBodySize: 2 * 1024 * 1024, 
           try {
             currentTrainingModel = trainingModel(selectedTeam!, catalog, state);
           } catch (error) {
-            if (error instanceof MissingOpponentHypotheses && selectedTeam) {
+            if (!neural && error instanceof MissingOpponentHypotheses && selectedTeam) {
               const preliminary = preliminaryMoves(selectedTeam, state, error.message);
               if (preliminary) return reply(preliminary);
             }
@@ -143,17 +162,27 @@ const server = Bun.serve({ hostname, port, maxRequestBodySize: 2 * 1024 * 1024, 
         const source = {
           ...(site && site !== 'ambiguous' ? { ownTeamSource: 'showdown-teambuilder' } : {}),
           hypothesisSource: model ? 'configured-model' : state.opponentSheet ? 'open-team-sheet' :
-            catalogPath ? 'local-set-catalog' : 'bundled-assumptions',
+            catalogSource,
         };
-        return backgroundTraining({ model: model ?? adaptedTrainingModel ?? currentTrainingModel!,
-          observation: body.observation, expected: body.expected, adjustDamage: !model }, source, request.signal, report => {
-          if (report.status !== 'complete') logGap(report.status, 'unknownEvent' in report ? report.unknownEvent : undefined);
+        const candidate = model ?? adaptedTrainingModel ?? currentTrainingModel!;
+        const cached = probability && probabilityCheckpoint?.model === candidate ? probabilityCheckpoint.state : undefined;
+        return backgroundTraining({ model: candidate, observation: body.observation, expected: body.expected,
+          adjustDamage: !model, neural, probability, cached }, source, request.signal, report => {
+          if (report.status !== 'complete' && report.status !== 'analysis') {
+            logGap(report.status, 'unknownEvent' in report ? report.unknownEvent : undefined);
+          }
+        }, state => {
+          if ((model ?? adaptedTrainingModel ?? currentTrainingModel) === candidate &&
+              (probabilityCheckpoint?.model !== candidate || probabilityCheckpoint.state.requestId < state.requestId)) {
+            probabilityCheckpoint = { model: candidate, state };
+          }
         });
       }
       const analyze = (candidate: Model, adapt = false) => {
         try {
           return recommend(candidate, body.observation, body.expected, checkpoint,
-            adapt ? { reconstructionMs: 4_000, allowPartialReconstruction: true } : undefined);
+            neural ? { neural, reconstructionMs: 15_000, searchMs: 30_000, allowPartialReconstruction: false } :
+              adapt ? { reconstructionMs: 4_000, allowPartialReconstruction: true } : undefined);
         } catch {
           return { status: 'unmatched' as const, reason: 'Simuleringen kunde inte läsa den här positionen', cutoff: state.cutoff };
         }
@@ -175,15 +204,15 @@ const server = Bun.serve({ hostname, port, maxRequestBodySize: 2 * 1024 * 1024, 
       if (result.status === 'unmatched' || result.status === 'incomplete') {
         const event = 'unknownEvent' in result ? result.unknownEvent : undefined;
         logGap(result.status, event);
-        const preliminary = fallbackTeam && preliminaryMoves(fallbackTeam, state, result.reason);
+        const preliminary = !neural && fallbackTeam && preliminaryMoves(fallbackTeam, state, result.reason ?? 'Inget simulerat råd');
         if (preliminary) return reply({ ...preliminary, unknownEvent: event });
       }
-      const reason = result.status === 'unmatched' ? result.reason +
+      const reason = !neural && result.status === 'unmatched' ? result.reason +
         '. Inget preliminärt val kunde verifieras för den här begäran.' : undefined;
       return reply({ ...result, ...(reason ? { reason } : {}),
         ...(site && site !== 'ambiguous' ? { ownTeamSource: 'showdown-teambuilder' } : {}),
         hypothesisSource: model ? 'configured-model' : updated ? 'damage-adjusted' : state.opponentSheet ? 'open-team-sheet' :
-          catalogPath ? 'local-set-catalog' : 'bundled-assumptions' });
+          catalogSource });
     }
     if (official) return reply({ error: 'Officiella matcher har skrivskyddad lägeskontroll' }, 403);
     if (!model) return reply({ error: 'Starta den lokala motorn med en modell för spelråd' }, 409);

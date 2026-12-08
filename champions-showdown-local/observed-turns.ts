@@ -145,8 +145,19 @@ export function continueFromObservation(battle: Battle, events: string[], deadli
             copy.randomizer = function (base: number) {
               const roll = rolls[hit++];
               if (roll === undefined) return original.call(this, base);
-              this.random(16);
-              return this.trunc(this.trunc(base * (100 - roll)) / 100);
+              // Select a legal RNG outcome and let Showdown apply its own damage formula.
+              const random = this.random;
+              const descriptor = Object.getOwnPropertyDescriptor(this, 'random');
+              this.random = function (min, max) {
+                const drawn = random.call(this, min, max);
+                return min === 16 && max === undefined ? roll : drawn;
+              };
+              try {
+                return original.call(this, base);
+              } finally {
+                if (descriptor) Object.defineProperty(this, 'random', descriptor);
+                else Reflect.deleteProperty(this, 'random');
+              }
             };
           }
           const accepted = (a || b) && (!a || copy.choose('p1', a)) && (!b || copy.choose('p2', b));

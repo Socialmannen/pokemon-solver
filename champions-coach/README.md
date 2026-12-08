@@ -169,3 +169,142 @@ Använd en ny utdatakatalog per körning. Experimentet tränar ett litet nät me
 Samma versionssatta encoder används i självspel och i jämförelsen. Den läser exakta egna värden, motståndarens synliga HP och tillstånd från Showdowns offentliga logg samt viktade antaganden för synliga arter från lokala katalogen. Annars används artens basvärden. Checkpointen innehåller kontrollsumman för katalogen. Den okända motståndarens exakta set och matchfrö ingår inte i indatan.
 
 A/B-provet jämför endast det första dragparet, med samma kortlista av lagliga gemensamma val, motdrag, simuleringsfrön och budget. Motståndarhypoteserna byggs från lagvisning och leads och kontrolleras mot synliga öppningseffekter. Öppningar utan kompatibelt scenario redovisas som bortfall. Vinnande val väljs deterministiskt efter förväntat simulerat positionsvärde. Resten av matchen spelas med samma frysta policyer. Rapporten visar parvis skillnad i matchpoäng, svarstid för sökningen och kalibrering mot sluttestets faktiska resultat. Positioner inom en match är korrelerade. Checkpointen används bara för experimentet.
+
+### Återupptagbar självspelsliga
+
+```powershell
+bun run tools/import-pkmn-vgc.ts runs/league-sources/champions-vgc2026-sets.json runs/league-sources/champions-vgc2026-validated.json
+bun run tools/value-league.ts runs/value-league
+```
+
+Vid nästa start kan `--workers 6` läggas till för att återuppta samma checkpoint med sex arbetare. Standard är tre och intervallet är 1–16. Antalet loggas vid start och påverkar inte vilka lag eller frön som används.
+
+`bun run tools/import-pokepaste.ts runs/league-sources/pokepaste/urls.txt` hämtar och kontrollräknar laglistan. Lägg till `--offline --apply` efter kontrollen för att skriva den delade katalogen från den lokala cachen. Katalogen under `runs/league-sources/pokepaste-regmd.json` innehåller kompletta set, länkar, absoluta antal och andel inom varje art eller form. En unik länk räknas en gång. Frekvenserna beskriver den levererade samlingen. PokéPaste används för utvecklingsmatcher och som standard för tilläggets hypoteser när en Smogon-katalog saknas. Värdenätets befintliga featureunderlag hör till sparpunkten.
+
+### Pokédex och Smogon
+
+`tools/fetch-pokedex-sources.ps1` hämtar battle-tabeller och originalskript
+från en pinnad Pokédex-revision. Filmanifestet sparar URL och SHA-256.
+`tools/build-pokedex-sqlite.ps1 -Python <python-med-pandas>` bygger den
+lokala SQLite-referensen med repots egen `build_sqlite.py`.
+`bun run tools/audit-pokedex.ts` granskar BST och vilka Smogon-format som
+finns i databasen. Det pinnade Showdown-Dexet styr regler och exakt mekanik
+för Champions. [Pokédex-pipelinen](https://github.com/cristobalmitchell/pokedex/tree/b1327ba57ea030b1c3a799bafa987d7dbea0043d/scripts)
+
+För november 2026 saknas Reg M-D i Smogons Chaos-index. Hämtningen stöder
+ett uttryckligt val av Reg M-C som proxy via `-AllowRegMcProxy`.
+Kör `bun run tools/import-smogon-priors.ts runs/league-sources/pokedex/2026-11-gen9championsvgc2026regmc-0.json 2026-11 --allow-regmc-proxy --apply`
+för att bygga den aktiva katalogen. Skriptet kombinerar marginaler för
+drag, föremål, förmåga och spread och normaliserar vikterna bland de
+högst rankade Reg M-D-lagliga kandidaterna. För Mega-rader förs den
+observerade formens vikt tillbaka till den synliga grundformen och den
+aktuella stenen. Grundförmågan härleds från tillåtna alternativ. Vikterna
+är en modell av setfördelningen i urvalet. [Smogon Chaos, november 2026](https://www.smogon.com/stats/2026-11/chaos/)
+
+Om Smogon-katalogen finns laddas dess usage och setvikter för nya
+utvecklingsmatcher och som standard för tilläggets hypoteser. Träningen
+kan generera lagliga neutrala set för arter som källan saknar. Tillägget
+kräver katalogstöd eller offentligt lagblad för sådana arter.
+Lagbygget börjar med Smogons artvikter och väger därefter in lagkamrater
+som statistiskt förekommer mer eller mindre ofta tillsammans än artvikterna
+ensamma antyder. Mega-rader ingår i sin synliga grundform. Små underlag
+utjämnas och vikten begränsas. Showdown validerar fortfarande hela laget.
+
+Både nya träningslag och nya arenor, head-to-head och söktest använder
+samförekomsterna. Träningens och testets exakta artkombinationer hålls
+isär med den befintliga hashdelningen. Pågående sparade arenor fortsätter
+med samma laggenerator som när deras första matcher lottades. Nya
+resultat loggar lagpoolens identitet. Egna kataloger via `--opponents`
+har företräde i tillägget.
+
+För att fortsätta en sparad liga med sannolikhetsvägt självspel, stoppa den
+vid en sparpunkt och kör `bun run tools/value-league.ts runs/value-league --workers 8 --weighted-search`.
+Valet sparas i ligans checkpoint efter första färdiga generationen. Träningsmatcherna
+med viktad sökning låter de simulerade agenterna känna båda lagens fulla
+position. Värdenätet använder fortfarande sina befintliga egna och offentliga
+features. Under de två första rundorna jämför sökningen upp till tre
+dragpar från den tränade policyn mot två lagliga motdrag. Showdown simulerar
+varje gren med ett separat frö. De två första relevanta binära slumputfallen
+viktas exakt och den första skaderullen samplas i två lika viktade intervall.
+Övriga utfall samplas. Arenan behåller den befintliga policyn för jämförbara
+resultat. Träningsloggen visar vilka sökta val som användes och hur många
+positioner från dem som gick till värdenätet.
+
+När ligan är ledig kan du köra `bun run tools/value-league.ts runs/value-league --benchmark-workers`. Provet kör samma tränings- och jämförelsematcher med 3, 6, 8, 12 och 16 arbetare, verifierar identiska matchprotokoll och skriver simulerade matchpar per minut till terminalen. CPU-värdet gäller Bun-processen, inklusive dess arbetare, räknat mot antalet tillgängliga logiska processorer. Checkpoint och träningslogg uppdateras inte av provet.
+
+Jämför en sparad generation direkt mot tidigare färdigtestade modeller med `bun run tools/league-head-to-head.ts 3744 --against 608,2048`. Utan `--against` möter kandidaten alla äldre generationer vars fyra ligajämförelser nått testbudgeten. Samma held-out lag och matchfrön används mot varje referens, med sidbyte inom varje matchpar. `--pairs` kan ange en mindre budget för funktionsprov och `--seed` en separat körning för bekräftelse. Analysen rapporterar osäkerhet över referenserna i samma rapport och räknar in osäkerheten från matcher som når turgränsen. Platåbedömning kräver flera oberoende rapporter.
+
+Resultaten sparas efter varje omgång i `runs/value-league/head-to-head/`. Samma kommando återupptar jämförelsen med samma indata. Efter ett hårt avbrott kan en kvarvarande rapportlåsfil behöva tas bort när dess process har verifierats avslutad. Jämförelsen använder den frysta matchpolicyn. Den läser ligans sparpunkter och har egna resultatfiler.
+
+Ligan testar också alla tidigare färdigtestade generationer automatiskt. Varje arena sparar vilka historiska motståndare som ingår och växlar mellan dem, exponent 1, exponent 4,8, startmodellen och närmast föregående modell. En äldre sparpunkt behåller sina befintliga arenaräknare när historiska jämförelser läggs till. Historiska motståndare får en egen felbudget över alla historiska jämförelser. Av varje generations 24 träningspar spelas 18 mot den aktuella policyn. Till de övriga sex lottas frysta versioner ur alla sparade, färdigtestade generationer. Lottningen är reproducerbar och sker utan återläggning tills hela poolen dragits. En ny version läggs till när dess arena är färdig. Innan någon arena blivit färdig används en äldre fryst policy eller startmodellen. Arenamatcher används bara för utvärdering.
+
+Spela en lokal Reg M-D-match mot en sparpunkt med `bun run tools/play-league.ts GENERATION` och öppna `http://127.0.0.1:46317/`. Efter en säker paus kopieras `checkpoint.json` till `checkpoint-paused-genGENERATION.json` i ligans mapp. Spelläget läser den kopian och startar med två slumpade, lagliga lag från ligan. Du väljer fyra och spelar dina egna turer i webbläsaren. Matchen skriver ingen träningsdata.
+
+Lägg till `--search` och öppna `http://127.0.0.1:46318/` för att spela mot samma sparpunkts värdenät med Showdown-sökning. Båda lagens set visas i det öppna testläget. Motståndaren simulerar en tur för varje lagligt eget alternativ mot upp till fyra samplade svar. Samma simuleringsfrön används för alla alternativ, oberoende av matchens framtida slag. Värdenätet poängsätter varje resulterande position och sökningen väljer högst förväntat värde. Lagvalet använder ligans befintliga policy. Om sökbudgeten inte räcker till en full jämförelse väljer den frysta dragpolicyn, vilket visas på sidan.
+
+Jämför sökläget lokalt med `bun run tools/league-search-check.ts 6163 search-2048 12 91471`. Referenserna `legacy`, `exponent-1` och `exponent-4.8` testar mot de äldre dragpolicyerna. `search-GENERATION` ger den äldre sparade modellen samma sökning. Kör samma stickprovsstorlek och frö för en gemensam uppsättning speglade matchpar. Rapporten under `runs/value-league/` visar matchresultat, söktid och hur ofta sökningen fick falla tillbaka. Söktäckningen kan variera med datorns belastning.
+
+Ligan startar från `runs/value-67381/checkpoint.json`. En lärd dragpolicy spelar hela matcher och värdenätet används som baslinje vid policyuppdateringen. Lagvalet är gemensamt och fryst. Tre workers kör parvis självspel mot aktuell policy och frysta versioner. En hash av lagets oordnade basarter gör att varianter av samma sex arter har samma tilldelning till träning eller utvärdering. Källfiler och experimentets utdata hålls lokala under `runs/`.
+
+Spara Smogons årsfil från `https://data.pkmn.cc/sets/championsvgc2026.json` som lokal indata för kommandot. Importören märker kombinerade alternativ och validerar dem för Reg M-D. Ligan läser även den befintliga Reg M-D-katalogen och eventuella lokala `regmc-validated.json` och `regmd-validated.json` i `runs/league-sources`. Källformatet och modellvikterna finns i respektive importfil.
+
+`checkpoint.json` innehåller aktuell generation och pågående utvärdering. Samma startkommando återupptar därifrån. En valfri sista positionsparameter sätter antal iterationer för röktest. Skapa en tom `STOP`-fil i körmappen för att avsluta efter den pågående omgången. Ta bort stoppfilen före en avsiktlig återstart. `progress.jsonl` visar fullföljda och avkortade par, betingade arenaresultat och fel. Vid ett batchfel sparas jobblistan som lokal reproduktion. Artefakter från preliminära testkörningar ska ligga i egna mappar.
+
+Utvärderingen använder frysta ligapolicyer och de historiska exponentpolicyerna 1 och 4,8. Matchpoäng mäts över speglade par och intervallet använder en fördelad felbudget över checkpoints och referenser. Ett arenaprov fortsätter i block medan nya träningsgenerationer körs. Standardcoachen använder fortfarande sin ordinarie sökning. Ligans historiska policyer kan inte användas som ett direkt mått på prestanda mot standardcoachen.
+
+`bun run tools/league-coach-check.ts 8 2 --full` testar ett fryst ligacheckpoint mot standardcoachens rekommendationskod med verifierad egen begäran och offentlig matchlogg. Provet redovisar simulerade val, preliminära val och avståenden. En speglad jämförelse som avbryts redovisas utan matchpoäng. `--infer-missing` kan pröva samma reproducerbara fall med uttryckliga genererade hypoteser för arter utan kompletta katalogposter.
+
+## Experimentell GPU-träning av ett rikare positionsnät
+
+Kör från `champions-coach` efter simulatorbygget och den lokala Smogon-importen.
+Exportören använder samma Reg M-D-pool med lagkamratsfrekvenser som ligan,
+med parallella Showdown-workers. Hela speglade matchpar hamnar i samma split,
+valideringsarterna hålls utanför träningen och cappade par tas bort.
+
+```powershell
+bun run tools/export-elite.ts runs/elite-gpu/positions.jsonl 128 8
+python tools/train-elite.py runs/elite-gpu/positions.jsonl runs/elite-gpu/model.pt --device cpu --epochs 3
+```
+
+Tränaren kräver Python 3.11 eller senare och PyTorch. Använd en separat venv.
+Installera PyTorch med CUDA eller ROCm enligt kortet och plattformen. På Windows
+med AMD kan `torch-directml` installeras i en egen venv och väljas med
+`--device directml`. `--device cpu` ger en referens på samma data. På CUDA
+(eller en kompatibel ROCm-byggnad) används pinnade batcher, och BF16 används
+när backend stöder det. DirectML kör FP32. Jämför
+`train.positionsPerSecond`, valideringstid och exportörens `seconds` innan du
+väljer backend och batchstorlek. Explicit valt GPU-läge avbryter om GPU saknas. Kommandot ovan använder CPU eftersom den gick snabbare i pilotens träning på den här Radeon-maskinen. `--device auto` föredrar tillgänglig accelerator.
+
+Checkpoints skrivs atomiskt efter varje epok. Lägg till `--resume` med samma
+data, modellstorlek, batchstorlek, seed och inlärningstakt för fler epoker.
+Varje träningskörning behöver en egen checkpointfil.
+
+Det experimentella nätet använder ett gemensamt tokenschema för träning och
+inferens. Starta batchad inferens med
+`python tools/train-elite.py - runs/elite-gpu/model.pt --score --device auto`.
+Skicka en JSON-rad per batch med `schema: "reg-md-relational/1"`, ett `id`
+och `rows` med `state` och `actions` från encodern. Svaret behåller rad- och
+dragordningen och ger värde samt policylogits.
+
+Värdehuvudets mål är utfallet av det färdigspelade partiet. Policyhuvudet lär
+sig inledningsvis imitation av frysta exponentpolicyer. Motståndarhypoteser
+är upp till två katalogset per art plus återstående okänd vikt. Den här
+körvägen täcker lokal självspelsexport, GPU-träning och batchad inferens.
+Ligaträningen och tillägget använder sina ordinarie modeller. Matchsökning
+med det nya nätet och test av spelstyrka är separata steg.
+
+### Jämför CPU, GPU och trådantal på en annan dator
+
+Kör simulatorbygget och skapa samma lokala Smogon-katalog före provet. Kör
+sedan exempelvis `./tools/benchmark-elite.ps1 -Python python -Gpu cuda` från
+`champions-coach`. Använd `directml` för den Windows-bakänden och `none`
+för endast CPU. Ange `-Pairs 16` för samma matchfrö och matchantal som den
+första Radeon-piloten. Varje mätning körs separat. Exporterna måste vara
+byteidentiska oavsett antal Showdown-workers. Nätet tränas på samma export
+med olika antal PyTorch-trådar och batchstorlekar.
+
+Rapporten `metrics.jsonl` innehåller väggklocktid för kommandona, modellens
+faktiska enhetsnamn, sekunder per epok och genomströmning för träning och
+validering. Summera medianen för exportfasen och träningen när de körs i
+följd. Showdown-simulering och positionskodning kör på CPU medan de batchade
+tensoroperationerna, gradienterna och optimeraren använder vald PyTorch-enhet.

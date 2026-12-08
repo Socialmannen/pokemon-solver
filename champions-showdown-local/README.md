@@ -22,19 +22,21 @@ Använd läget för orankad VGC Reg M-D-träning med en införstådd motståndar
 2. När du klickar **Lös** kan panelen läsa kandidatlag från Showdowns Teambuilder direkt i matchfliken. Endast lag med rätt format och exakt samma sex arter i samma ordning går till den lokala motorn. Motorn matchar mot de egna stats, drag, föremål och förmågor som kan verifieras. Ett entydigt matchat lag kan användas direkt utan att du först sparar det i tillägget. En tidigare verifierad laguppställning kan användas även efter att ett föremål har förbrukats eller en Mega har ändrat formen.
 3. Ladda om tillägget och klicka på **Lös** när ett verifierbart val är öppet. Om motorn är avstängd väntar panelen och försöker igen automatiskt för samma val. Därefter analyserar panelen varje ny komplett begäran i samma match automatiskt, även ett tvingat byte på samma tur. **Pausa** stoppar analys och återförsök. För ett nytt rum behöver du klicka på **Lös** igen.
 
-För verifierade dragpar i officiella träningsläget vägs positionspoängen från Showdown över simulerade slumputfall, motdrag och kompatibla sethypoteser. Motdragens vikter bygger på motorns dragvikter och normaliseras per scenario. Kortlistan tar med representativa attacker, Protect-liknande drag, andra stöddrag, möjliga motståndarbyten och Mega-varianter när de är lagliga. Panelen visar hur många egna dragpar, motdrag per scenario och slumputfall som faktiskt ingick. Ett immunt mål, ett byte eller omdirigering påverkar poängen genom simuleringens utfall.
-
-En kort Showdown-simulering jämför också alternativa drag och mål med partnerns val låst. Den kan lägga till alternativ i kortlistan. Huvudsökningen rangordnar dem över alla representerade motdrag och scenarier. Värdet för en utslagning finns kvar i positionspoängen när motståndaren tar in en reserv.
-
 Vid både dragval och tvingat byte kan servern pröva alternativa motståndarset när direkt skada i loggen avviker från modellen. Ett simulerat råd kräver fortfarande att ett scenario återskapar loggen och den egna aktuella begäran.
 
-Lottningen använder högst fyra dragpar inom `0,03 × max(1, |bästa poäng|)` positionspoäng från bästa dragparet. Vikten avtar exponentiellt med avståndet till bästa poäng och är ungefär 1,8 procent av bästa dragparets vikt vid gränsen. Rum, spelarsida, tur och request-ID ger ett fast lottfrö. Ny simulerad information kan ändra rangordningen eller vilka dragpar som kvalar in. Positionspoängen är en heuristik på skalan −100 till +100. Preliminära råd bygger på egna lagliga val och det synliga läget när en simulering saknas.
+Det senaste lyckade rådet visas som inaktuellt när en ny begäran kommer. Ett längre sökpass körs i en separat tråd. Pausa, en ny begäran eller en stängd panel avbryter arbetet för den gamla beslutspunkten. Med **Lös** väljer spelaren alla drag i Showdown.
 
-Det senaste lyckade rådet i matchen visas som inaktuellt när du börjar välja eller ett nytt beslut läses in. För det nya beslutet kan panelen först visa ett preliminärt råd. När det korta simuleringspasset tar slut visar panelen bästa verifierade råd hittills och en fördjupad sökning körs i en separat tråd. När underlaget förbättras kan rådet uppdateras medan beslutet är öppet. Den senast verifierade rekommendationen ligger kvar om sökningen tar slut utan bättre underlag. **Pausa**, nästa begäran eller en stängd panel avbryter arbetet för den gamla beslutspunkten. Alla drag väljs av spelaren i Showdown.
+Den officiella sidopanelen laddar senaste lokala värdenätet från champions-coach/runs/value-league/checkpoint.json. Starta om motorn för att ta in en ny sparpunkt. Lagval, dragpar och tvingade byten simuleras i den pinnade Showdown-motorn. Alla egna gemensamt lagliga val i modellen jämförs. Sökningen tar två slumputfall per kombination, med likformigt samplade motdrag och viktade laghypoteser. Vid lagval används högst två motdrag per scenario och upp till fyra scenarier, annars högst fyra motdrag och upp till åtta scenarier. Ett avslutat simulerat utfall kommer från Showdowns vinstbesked. Övriga positioner värderas med nätet. När läget eller kontrollpunkten inte kan verifieras avstår boten.
+
+**Spela som bot** använder den aktiva spelarsidan på play.pokemonshowdown.com. Öppna en orankad direktutmaning i Reg M-D med införstådd motståndare och aktivera knappen i fliken som ska spela botens sida. Om du spelar på den andra sidan från samma dator, öppna den i ett separat fönster så att botens matchflik förblir aktiv i sitt fönster. Håll sidopanelen öppen. Boten kan läsa nästa serverbegäran medan animationen släpar efter. Markera **Hoppa över animationer med boten** för att även spola fram botens matchvy automatiskt. **Pausa** stoppar automatspel. Inga utmaningar skapas eller accepteras av tillägget.
+
+Boten väntar på motorns simulerade slutsvar för varje begäran och skickar lagval, dragpar eller tvingade byten via Showdowns vanliga klient. Preliminära resultat och den mjuka sökbudgeten utlöser inget spelval. Panelen visar när valet har lämnats och väntar på att Showdown går vidare. Ett avvisat val pausar boten så att du kan välja själv. Om Showdowns egen matchtimer hinner stänga valet kan den turen gå förlorad. Kom överens om att spela med matchtimern avstängd om ni vill testa längre sökningar. Om motorn avslutar utan simulerat råd kan du själv slutföra valet på botens sida.
+
+Med samma Playwright-inställningar som fullserverprovet körs automatspelsregressionen med node test/full-server-browser.cjs --autoplay. Den lokala Showdown-servern ska acceptera Fake Out och Mega Tailwind i samma dragpar och öppna nästa begäran.
 
 Vid lagval använder panelen den egna begäran om att välja fyra av sex. Om Showdown visar frågan om öppet lagblad innan den egna begäran finns visar panelen en väntestatus. Med en giltig begäran kan lagvalet analyseras även om klienten ännu har HTML-rader för frågan i kön. HTML-raderna skickas aldrig till motorn. När flera varianter matchar, eller när Teambuilder saknar laget, kan du välja rätt lag via **Spara Teambuilder-lag** eller använda en lokal lagfil via `--team`. Aktuella stats och föremål visas från begäran även när en full laguppsättning saknas.
 
-Vid dragval prövar motorn både ordinarie dragpar och Mega-varianter för de egna positioner där den aktuella begäran erbjuder Mega. Varje dragpar får innehålla högst en Mega. En observerad Mega kräver en formändring följd av en Mega-bekräftelse för samma Pokémon. Showdown återskapar då form, typ, förmåga och effekter som Contrary. Ett preliminärt råd kan överväga en verifierad Mega med en enkel offensiv jämförelse. En offentlig replay visar vilka Mega-utvecklingar som faktiskt skedde. Den visar inte vilka egna alternativ som fanns i den privata begäran.
+Vid dragval prövar motorn både ordinarie dragpar och Mega-varianter för de egna positioner där den aktuella begäran erbjuder Mega. Varje dragpar får innehålla högst en Mega. En observerad Mega kräver en formändring följd av en Mega-bekräftelse för samma Pokémon. Showdown återskapar då form, typ, förmåga och effekter som Contrary. En offentlig replay visar vilka Mega-utvecklingar som faktiskt skedde. Den visar inte vilka egna alternativ som fanns i den privata begäran.
 
 Lokalt Mega-prov med två syntetiska spelare, officiell klient och full loopbackserver `node test/full-server-browser.cjs --mega`. Använd samma `CHAMPIONS_OFFICIAL_CLIENT` och Playwright-inställningar som för de övriga fullserverproven.
 
@@ -46,9 +48,7 @@ Rekonstruktionen provar alternativa öppningsordningar vid Speed ties. För ture
 
 När en observerad direktträff motsäger katalogen kan träningsmotorn prova ett begränsat antal hela motståndarset med alternativa föremål, Stat Points och nature. Fysiska attacker kan prövas med Choice Band och specialattacker med Choice Specs. Life Orb prövas separat och dess synliga rekyl ingår i matchningen. Delade lagblad låser avslöjade värden. Showdown måste återskapa den offentliga loggen och den egna exakta begäran innan en ny hypotes används.
 
-Om simuleringen ändå inte hittar en kompatibel position kan träningsläget visa **Preliminärt råd** från den egna aktuella begäran och det som syns. Vid lagval jämförs typtäckningen mot synliga arter. Vid dragval bedöms ordinarie attacker med kontrollerbara mål. Vid tvingat byte rangordnas tillgängliga ersättare efter återstående HP. Den preliminära bedömningen simulerar varken turordning eller dolda egenskaper. Coachen avstår när beslutet eller de egna valen inte går att verifiera.
-
-Okända historiska händelser och avbruten rekonstruktion loggas lokalt i `decisions.jsonl` bredvid serverinställningarna. Loggen sparar händelsetyp, tur, beslutsfas, orsak och tid. Vid 128 KiB börjar loggen om. En okänd historisk händelse kan göra typen osäker fram till nästa bekräftade inträde. Senare observationer används fortfarande för preliminära råd.
+Okända historiska händelser och avbruten rekonstruktion loggas lokalt i `decisions.jsonl` bredvid serverinställningarna. Loggen sparar händelsetyp, tur, beslutsfas, orsak och tid. Vid 128 KiB börjar loggen om. En okänd historisk händelse kan göra typen osäker fram till nästa bekräftade inträde.
 
 Du kan spara en egen katalog eller lagfil för framtida starter. Inställningarna lagras utanför projektet i `%LOCALAPPDATA%\ChampionsCoach\server.json` på Windows. Kommandot med `--save-config` sparar inställningarna och avslutas. En vanlig start med flaggor skriver inte till filen. `--inspect-only` åsidosätter sparat träningsläge under den körningen.
 
@@ -208,6 +208,63 @@ Referensen hann med 38–48 prov per gren och de korta körningarna med 3–4.
 Båda kortlistorna höll tidsbudgeten i varje läge. Experimentet ändrade
 rådet i två lägen och båda ändringarna gav ett sämre referensvärde.
 Därför är experimentet avstängt i servern.
+
+Sidopanelen visar vilken fas motorn arbetar i och hur länge beslutet har
+analyserats. Den vanliga neurala sökningen visar djup, antalet färdiga
+simuleringar och en uppskattad tid till sökpassets slut när den har en
+uppmätt takt. Sannolikhetssökningen visar prövade grenar och återstående
+tidsbudget. Om kontakten dröjer ändras statusen till väntan på motorn.
+
+## Experimentell sannolikhetssökning med värdenätet
+
+Starta en separat lokal process från `champions-showdown-local` för att prova
+sökningen. Ladda om tillägg 0.1.18 och välj **Lös**. Standardservern använder
+fortfarande den befintliga sökningen. Slutrapporten från experimentet har en
+egen status för skrivskyddad analys, även när den innehåller ett lagligt val.
+
+```powershell
+$env:CHAMPIONS_PROBABILITY_ANALYSIS = '1'
+bun run server.ts --official-training
+```
+
+Varje gren återställs och spelas av den pinnade Showdown-motorn. Vid Showdowns
+skaderulle beräknas fördelningen från dess egen skadefunktion. Identiska
+skadebelopp vid just den punkten samlas med sina vikter. Showdown avgör
+träffchans, crit, turordning, mål, typer, abilities, KO och fortsatta
+händelser för den aktuella grenen. Slumpen modelleras som oberoende likformiga
+32-bitarsdrag med Showdowns avrundning för varje faktiskt anrop. Endast
+avslutade simulatorlägen får fasta utfall, med 100 för vinst, 0 för oavgjort
+och −100 för förlust. Resten värderas helt med det lokala värdenätet.
+Se [PRNG-koden](https://github.com/smogon/pokemon-showdown/blob/7aa073fb2e466ad984fa24619312f87e42543a46/sim/prng.ts)
+och [skaderullen](https://github.com/smogon/pokemon-showdown/blob/7aa073fb2e466ad984fa24619312f87e42543a46/sim/battle.ts#L2424).
+
+Sökningen räknar motdragen likformigt inom varje kompatibel hypotes och
+behåller hypotesernas vikter. Råd kräver att alternativets nedre gräns ligger
+högst 0,5 nätpoäng under alla andra alternativs övre gräns. Ogenomgångna
+grenar ligger kvar i nämnaren och kan ha vilket värde som helst mellan −100
+och 100. Intervallet gäller den angivna modellen över motdrag och kompatibla
+scenarier. Rekonstruktion av historiken använder fortfarande den befintliga
+sökningen efter förenliga förlopp. Nätpoängen saknar kalibrering mot faktiska
+vinstchanser.
+
+Arbetet fortsätter i samma sökning efter delrapporterna. Den lokala gränsen
+är 30 sekunder per dragval eller byte och 120 sekunder för lagval, med
+ett separat tak för antalet körda grenar. En ny begäran gör det gamla rådet
+inaktuellt och avbryter arbetet. Rekonstruktionen får återanvända en sparad
+intern kontrollpunkt för en senare, strikt förlängning av samma logg och
+modell. Motorn avstår vid otillräcklig täckning. Inget system för automatisk
+aktivering kopplas till experimentet förrän täckningen är verifierad på
+minst 95 procent av beslut med faktisk timer. Inlärda vikter för motdrag,
+djupare sökning och en ny nätencoder tillhör kommande utvecklingssteg.
+
+```powershell
+bun test test/probability-search.test.ts test/training-stream.test.ts
+bun run test/benchmark-probability.ts 8000
+```
+
+Benchmarken jämför mot befintlig sökning med det installerade nätet på tre
+syntetiska beslut. Den mäter tid och sannolikhetstäckning. Tre lägen räcker
+för ett röktest och lämnar spelstyrka och faktisk timertäckning öppna.
 
 ## Verifiering och källor
 

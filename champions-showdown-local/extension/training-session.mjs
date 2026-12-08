@@ -2,6 +2,39 @@ import { decisionKey, matchKey, MotorUnavailable } from './transport.mjs';
 
 export const trainingTimeoutMs = 30_000;
 
+const stages = {
+  preparing: 'Läser matchläget',
+  connecting: 'Ansluter till den lokala motorn',
+  reconstructing: 'Återskapar matchläget',
+  simulating: 'Simulerar dragpar',
+  weighing: 'Väger möjliga Showdown-utfall',
+  adjusting: 'Prövar alternativa motståndarset',
+};
+const count = new Intl.NumberFormat('sv-SE');
+
+export function trainingStatusText(analysis, now = Date.now()) {
+  const { status, since, updated, lastContact } = analysis;
+  const seconds = ms => Math.ceil(Math.max(0, ms) / 1000);
+  const title = stages[status.stage] ?? 'Analyserar lokalt';
+  const elapsed = Math.floor(Math.max(0, now - since) / 1000);
+  if (now - (lastContact ?? since) >= 8_000) {
+    return { title: 'Väntar på svar från motorn', detail: elapsed + ' s har gått' };
+  }
+  const metrics = [];
+  if (Number.isSafeInteger(status.depth)) metrics.push('Djup ' + status.depth);
+  if (Number.isSafeInteger(status.total) && Number.isSafeInteger(status.completed)) {
+    metrics.push(count.format(status.completed) + ' av ' + count.format(status.total) + ' simuleringar');
+  }
+  if (Number.isSafeInteger(status.attempts)) metrics.push(count.format(status.attempts) + ' prövade grenar');
+  const remaining = status.etaMs - (now - updated);
+  if (remaining > 0) metrics.push('Ca ' + seconds(remaining) + ' s till sökpasset är klart');
+  else if (Number.isFinite(status.budgetRemainingMs)) {
+    metrics.push('Tidsgräns om ca ' + seconds(status.budgetRemainingMs - (now - updated)) + ' s');
+  } else metrics.push('Svarstid beräknas');
+  metrics.push(elapsed + ' s har gått');
+  return { title, detail: metrics.join(' · ') };
+}
+
 function knownTargets(protocol, input) {
   if (input.own.request.mode !== 'move') return true;
   const slots = new Set();
@@ -34,11 +67,13 @@ export function trainingSession({ read, requestAdvice, write, render }) {
   let session;
   const isRunning = () => Boolean(session?.visible && session.running);
   const update = () => render({ running: isRunning(),
-    previous: session?.visible && session.last !== session.current ? session.last : undefined });
+    previous: session?.visible && session.last !== session.current ? session.last : undefined,
+    analysis: session?.visible ? session.analysis : undefined });
   const retire = () => {
     if (!session) return;
     session.pending?.abort();
     session.pending = undefined;
+    session.analysis = undefined;
     session.current = undefined;
     session.retry = undefined;
   };
@@ -48,19 +83,34 @@ export function trainingSession({ read, requestAdvice, write, render }) {
     let sent = false;
     state.pending = pending;
     const current = () => session === state && state.running && state.pending === pending && state.key === key;
+    const since = Date.now();
+    const analysis = { since, updated: since, status: { stage: 'preparing' }, lastContact: undefined };
+    state.analysis = analysis;
+    const setStatus = status => {
+      if (!current() || pending.signal.aborted || !status?.stage) return;
+      analysis.status = status;
+      analysis.updated = Date.now();
+      update();
+    };
     let timeout;
-    const activity = () => {
+    const resetTimeout = () => {
       clearTimeout(timeout);
       timeout = setTimeout(() => pending.abort(), trainingTimeoutMs);
     };
-    activity();
-    if (!state.retry) write('Analyserar lokalt.');
+    const activity = () => {
+      if (!current() || pending.signal.aborted) return;
+      analysis.lastContact = Date.now();
+      if (analysis.status.stage === 'connecting') setStatus({ stage: 'working' });
+      resetTimeout();
+    };
+    resetTimeout();
+    if (!state.retry) write('');
     update();
     try {
       const capture = await read();
       if (!current() || capture.key !== key || pending.signal.aborted) return;
       const present = async (report, analysisOngoing) => {
-        if (!current() || !report) return;
+        if (!current() || !report || (state.autoplay && analysisOngoing)) return;
         if (pending.signal.aborted) throw new Error('Tidsgräns');
         await capture.verify();
         if (!current()) return;
@@ -79,11 +129,26 @@ export function trainingSession({ read, requestAdvice, write, render }) {
       const report = await requestAdvice(capture, state.team, pending.signal, () => {
         if (!current() || pending.signal.aborted) return false;
         sent = true;
+        setStatus({ stage: 'connecting' });
         return true;
-      }, { activity, progress: advice => present(advice, true) });
+      }, { activity, status: setStatus, finalOnly: state.autoplay, progress: advice => present(advice, true) });
       await present(report, false);
       if (current()) {
         if (sent) state.sentThrough = marker.requestId;
+        if (state.autoplay && report?.status === 'complete' && report.recommendation?.protocol && report.analysisOnly !== true) {
+          state.playedThrough = marker.requestId;
+          const submitted = await capture.submit(report.recommendation.protocol, () => current() && !pending.signal.aborted);
+          if (current() && submitted) {
+            state.submission = { requestId: marker.requestId, logThrough: submitted.logThrough, advice: state.last.advice };
+            write('Valet lämnat. Väntar på att Showdown går vidare.\n' + state.last.advice);
+          }
+          else if (current()) write('Valet skickades inte. Showdown-beslutet eller matchtypen kunde inte verifieras.');
+        } else if (state.autoplay && report?.analysisOnly) {
+          write('Experimentell sannolikhetsanalys är skrivskyddad.\n' + (state.current?.advice ?? report.reason ?? ''));
+        } else if (state.autoplay) {
+          write('Inget simulerat slutsvar. Automatspel väntar på nästa val.\n' +
+            (state.current?.advice ?? report?.reason ?? ''));
+        }
         state.retry = undefined;
       }
     } catch (error) {
@@ -103,7 +168,10 @@ export function trainingSession({ read, requestAdvice, write, render }) {
       }
     } finally {
       clearTimeout(timeout);
-      if (state.pending === pending) state.pending = undefined;
+      if (state.pending === pending) {
+        state.pending = undefined;
+        state.analysis = undefined;
+      }
       update();
     }
   }
@@ -136,7 +204,21 @@ export function trainingSession({ read, requestAdvice, write, render }) {
       write(message);
       update();
     }
+    if (state.running && state.autoplay && decisionKey(marker) && !marker.autoplayEligible) {
+      state.running = false;
+      retire();
+      write('Automatspel pausat. Matchen måste vara orankad.');
+    }
     if (!state.running) {
+      update();
+      return;
+    }
+    const submitted = state.submission;
+    if (submitted && marker.requestId === submitted.requestId && marker.choiceErrorAt >= submitted.logThrough) {
+      state.submission = undefined;
+      state.running = false;
+      retire();
+      write('Showdown avvisade valet. Automatspel pausat.\n' + submitted.advice);
       update();
       return;
     }
@@ -145,7 +227,10 @@ export function trainingSession({ read, requestAdvice, write, render }) {
       retire();
       state.key = key;
       state.blocked = undefined;
-      write(key ? 'Nytt beslut.' : message);
+      if (submitted && marker.requestId > submitted.requestId) state.submission = undefined;
+      const waiting = state.submission && ['choice', 'request', 'catchup'].includes(marker.unavailable);
+      write(key ? 'Nytt beslut.' : waiting ?
+        'Valet lämnat. Väntar på att Showdown går vidare.\n' + state.submission.advice : message);
       update();
     }
     if (!key) return;
@@ -168,16 +253,20 @@ export function trainingSession({ read, requestAdvice, write, render }) {
 
   return {
     get running() { return isRunning(); },
+    get playback() { return isRunning() && session.autoplay ? session.playback : null; },
     owns(tabId) { return session?.tabId === tabId; },
-    start(marker, team) {
-      if (!decisionKey(marker) || isRunning()) return;
+    start(marker, team, autoplay = false) {
+      if (!decisionKey(marker) || isRunning() || (autoplay && !marker.autoplayEligible)) return;
       const scope = matchKey(marker);
       if (session?.scope !== scope) session = { scope, tabId: marker.tabId, sentThrough: -1 };
       session.running = true;
       session.visible = true;
       session.blocked = undefined;
       session.team = team;
-      write('Rådgivning aktiv. Väntar på ett verifierat beslut.');
+      if (session.autoplay !== autoplay) session.sentThrough = session.playedThrough ?? -1;
+      session.autoplay = autoplay;
+      session.playback = { tabId: marker.tabId, documentId: marker.documentId, room: marker.room, side: marker.side };
+      write(autoplay ? 'Automatspel aktivt.' : 'Rådgivning aktiv. Väntar på ett verifierat beslut.');
       update();
       void observe(marker, '');
     },
@@ -185,6 +274,7 @@ export function trainingSession({ read, requestAdvice, write, render }) {
     pause(message) {
       if (!isRunning()) return;
       session.running = false;
+      session.submission = undefined;
       retire();
       if (message) write(message);
       update();
