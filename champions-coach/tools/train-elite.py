@@ -182,7 +182,7 @@ def save_checkpoint(path, payload):
         temp.unlink(missing_ok=True)
 
 
-def epoch_pass(model, loader, device, optimizer=None, amp=False):
+def epoch_pass(model, loader, device, optimizer=None, amp=False, reinforce=False):
     training = optimizer is not None
     model.train(training)
     totals = torch.zeros(4, device=device)
@@ -202,7 +202,11 @@ def epoch_pass(model, loader, device, optimizer=None, amp=False):
                 value_loss = (torch.logsumexp(torch.stack((torch.zeros_like(value), value)), dim=0) - y * value).mean()
             else:
                 value_loss = F.binary_cross_entropy_with_logits(value, y)
-            policy_loss = F.cross_entropy(policy, selected)
+            if reinforce:
+                weights = 0.2 + 0.8 * y
+                policy_loss = (weights * F.cross_entropy(policy, selected, reduction="none")).mean()
+            else:
+                policy_loss = F.cross_entropy(policy, selected)
             loss = value_loss + 0.25 * policy_loss
             if training:
                 loss.backward()
@@ -237,6 +241,11 @@ def train(args):
     optimizer = (DirectMLAdamW(model.parameters(), args.lr) if device.type == "privateuseone"
                  else torch.optim.AdamW(model.parameters(), lr=args.lr, fused=use_cuda, foreach=False))
     first = 0
+    if args.initialize:
+        initial = torch.load(args.initialize, map_location="cpu", weights_only=True)
+        if (initial["schema"], initial.get("modelVersion"), initial["modelConfig"]) != (SCHEMA, MODEL, config):
+            raise ValueError("Incompatible bootstrap checkpoint")
+        model.load_state_dict(initial["model"])
     if args.resume:
         checkpoint = torch.load(args.output, map_location="cpu", weights_only=True)
         if (checkpoint["dataHash"], checkpoint["modelConfig"], checkpoint["hparams"]) != (digest, config, hparams):
@@ -262,7 +271,7 @@ def train(args):
         train_loader = DataLoader(rows["train"], batch_sampler=shuffled_batches, collate_fn=collate,
                                   pin_memory=use_cuda)
         result = {"epoch": epoch + 1,
-                  "train": epoch_pass(model, train_loader, device, optimizer, amp),
+                  "train": epoch_pass(model, train_loader, device, optimizer, amp, metadata.get("selfPlay", False)),
                   "validation": epoch_pass(model, validation, device, amp=amp)}
         save_checkpoint(args.output, {"schema": SCHEMA, "epoch": epoch + 1, "dataHash": digest,
                                      "modelVersion": MODEL, "modelConfig": config, "hparams": hparams, "model": model.state_dict(),
@@ -309,7 +318,9 @@ if __name__ == "__main__":
     parser.add_argument("--lr", type=float, default=0.0003)
     parser.add_argument("--cpu-threads", type=int, default=4)
     parser.add_argument("--fp32", action="store_true")
-    parser.add_argument("--resume", action="store_true")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--resume", action="store_true")
+    source.add_argument("--initialize", type=Path, help="Start a new run from saved weights")
     parser.add_argument("--score", action="store_true", help="Score JSONL batches on stdin; use - for data")
     options = parser.parse_args()
     if min(options.epochs, options.batch, options.width, options.layers, options.cpu_threads) < 1 or options.width % 4:
@@ -317,7 +328,7 @@ if __name__ == "__main__":
     if not 0 < options.lr < 1:
         parser.error("Learning rate must be between zero and one")
     if options.score:
-        if str(options.data) != "-" or options.resume:
+        if str(options.data) != "-" or options.resume or options.initialize:
             parser.error("--score expects - and an existing checkpoint")
         score_stream(options)
         sys.exit()

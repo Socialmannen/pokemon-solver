@@ -308,3 +308,30 @@ faktiska enhetsnamn, sekunder per epok och genomströmning för träning och
 validering. Summera medianen för exportfasen och träningen när de körs i
 följd. Showdown-simulering och positionskodning kör på CPU medan de batchade
 tensoroperationerna, gradienterna och optimeraren använder vald PyTorch-enhet.
+
+### Lokal liga för det strukturerade nätet
+
+Kör från `champions-coach`:
+
+```powershell
+bun run tools/elite-league.ts RUN_DIR INITIAL.pt --python PYTHON --device cuda --workers 8 --threads 2 --inference-threads 1 --batch 128
+```
+
+Startmodellen behöver samma observationsschema och modellstorlek. Upprepa
+kommandot med samma körmapp och startmodell för att fortsätta.
+`--generations 1` används för ett generationsprov. En `STOP`-fil i
+körmappen pausar efter pågående block. Körmappen låses av en ligaprocess.
+Flytta en kvarvarande `running.pid` åt sidan efter en oväntad avstängning
+först när både ligaprocessen och dess träningsbarn har avslutats.
+
+Modellen tränar på speglade Showdown-matcher mot frysta versioner och
+exponentbaslinjer. Matchutfallet tränar värdehuvudet. Policyträningen ger
+högre vikt åt drag från vinnande matcher. Arenan använder andra arter
+och frön än träningsmatcherna. Båda sidor har samma sökbudget om noll
+simulerade framtida noder. Provet mäter dragpolicyn i hela matcher.
+
+Arenan sparas efter varje block och räknar turbegränsade matcher som
+osäkra. En kandidat blir ligans referens när den nedre konfidensgränsen
+överstiger 52 procent. Stopp kräver fyra följande oberoende kandidattest
+med tillräcklig budget och en övre konfidensgräns under 52 procent.
+Alla modeller och körfiler sparas lokalt under `runs/`.
