@@ -15,6 +15,12 @@ export function historicalPool(models: Frozen[], excluded: string[], generation:
   });
 }
 
+export function trainingMatch(id: number, slots: number) {
+  const slot = id % slots;
+  const candidateSide = id < slots ? 'p1' as const : 'p2' as const;
+  return { slot, held: slot % 4 === 1, candidateSide };
+}
+
 export function trainingOpponent(id: number, latest: string, best: string, history: Frozen[]) {
   if (id % 4 === 1) return best;
   const slot = id % 12;

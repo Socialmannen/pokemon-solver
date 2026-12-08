@@ -6,8 +6,8 @@ import { buckets, eliteSchema, scalars, tokenFields } from '../src/elite-observa
 import { loadSmogonPriors, type SmogonSet } from '../src/smogon-priors';
 import { smogonTeamPool } from './league-team-pool';
 import { battleSeed, scramble } from './paired-match';
-import type { Game, Job, Position } from './elite-match-worker';
-import { arenaInterval, arenaRows, arenaStream, confirmationReason, historicalPool, improvement, trainingOpponent,
+import type { Game, Job, MatchMode, Position } from './elite-match-worker';
+import { arenaInterval, arenaRows, arenaStream, confirmationReason, historicalPool, improvement, trainingMatch, trainingOpponent,
   type Arena, type ArenaRow, type Phase, type Tally } from './elite-league-schedule';
 
 type Request = { position: Position; resolve: (logits: number[]) => void; reject: (error: unknown) => void };
@@ -140,6 +140,8 @@ export async function playBlock(
       try {
         if (data.error) throw new Error(data.error);
         if (data.games) {
+          const expected = jobs[index]!.train ? 1 : 2;
+          if (data.games.length !== expected) throw new Error('Unexpected game count for match job');
           result[index] = data.games;
           while (result[ready]) {
             ready++;
@@ -229,10 +231,10 @@ async function main() {
         return previous > 0 && previous < generation ? [{ generation: previous, path: join(folder, name) }] : [];
       });
       const historicalTraining = historicalPool(archive, [state.latest, state.best], generation, 0x7ab41c79);
-      const generate = (id: number, stream: number, models: Job['models'], train: boolean, held: boolean): Job => {
+      const generate = (id: number, stream: number, models: Job['models'], mode: MatchMode, held: boolean): Job => {
         const seed = scramble(scramble(445901, generation, stream), id, 0x5c1834ec);
         const rng = new PRNG(battleSeed(seed));
-        return { id, seed, models, train, teams: [pool.drawTeam(rng, base => holdout(base) === held),
+        return { id, seed, models, ...mode, teams: [pool.drawTeam(rng, base => holdout(base) === held),
           pool.drawTeam(rng, base => holdout(base) === held)] };
       };
       const withScorers = async <T>(models: string[], run: (scorers: Map<string, Scorer>) => Promise<T>) => {
@@ -247,37 +249,38 @@ async function main() {
         }
       };
       if (!existsSync(dataset)) {
-        const spawnJobs = Array.from({ length: trainPairs }, (_, id) => {
-          const validation = id % 4 === 1;
-          const opponent = trainingOpponent(id, state.latest, state.best, historicalTraining);
-          return generate(id, 0x61c46852, [state.latest, opponent], true, validation);
+        // Preserve the match count and opponent mix while drawing fresh teams for every game.
+        const spawnJobs = Array.from({ length: trainPairs * 2 }, (_, id) => {
+          const { slot, held, candidateSide } = trainingMatch(id, trainPairs);
+          const opponent = trainingOpponent(slot, state.latest, state.best, historicalTraining);
+          return generate(id, 0x61c46852, [state.latest, opponent], { train: true, candidateSide }, held);
         });
         const games = await withScorers(spawnJobs.flatMap(job => job.models),
           scorers => withWorkers(catalog.opponentSets, Math.min(spawnJobs.length, workers),
             poolWorkers => playBlock(spawnJobs, scorers, poolWorkers)));
         const partitions = { train: 0, validation: 0 };
-        const rows = games.flatMap((pair, id) => {
-          if (pair.some(game => game.score === null)) return [];
-          const split = id % 4 === 1 ? 'validation' : 'train';
-          return pair.flatMap((game, mirror) => game.rows.map(row => {
+        const rows = games.flatMap(([game], id) => {
+          if (game!.score === null) return [];
+          const split = trainingMatch(id, trainPairs).held ? 'validation' : 'train';
+          return game!.rows.map(row => {
             partitions[split]++;
-            return { ...row, pair: id, mirror, split };
-          }));
+            return { ...row, pair: id, mirror: 0, split };
+          });
         });
         if (!partitions.train || !partitions.validation) throw new Error('Missing completed training or validation matches');
-        const meta = { schema: eliteSchema, buckets, scalars, tokenFields, selfPlay: true, generation, poolId };
+        const meta = { schema: eliteSchema, buckets, scalars, tokenFields, selfPlay: true, pairing: 'single', generation, poolId };
         writeFileSync(dataset + '.partial', [meta, ...rows].map(row => JSON.stringify(row)).join('\n') + '\n');
         renameSync(dataset + '.partial', dataset);
         const opponents: Record<string, number> = {};
         for (const job of spawnJobs) {
-          if (job.id % 4 === 1) continue;
+          if (trainingMatch(job.id, trainPairs).held) continue;
           const path = job.models[1];
           const frozen = historicalTraining.find(model => model.path === path);
           const label = path === state.latest ? 'latest' : path === state.best ? 'incumbent' :
             frozen ? 'model-' + frozen.generation : path;
           opponents[label] = (opponents[label] ?? 0) + 1;
         }
-        log('self-play', { generation, ...partitions, pairs: games.length, opponents,
+        log('self-play', { generation, ...partitions, games: games.length, pairing: 'single', opponents,
           capped: games.filter(pair => pair.some(game => game.score === null)).length });
       }
       if (existsSync(stop)) break;
@@ -295,7 +298,7 @@ async function main() {
             for (const { model, label, budget, tally } of rows) {
               while (tally.tried < budget && !existsSync(stop)) {
                 const jobs = Array.from({ length: Math.min(arenaBlockPairs, budget - tally.tried) }, (_, offset) =>
-                  generate(tally.tried + offset, arenaStream[phase], [candidate, model], false, true));
+                  generate(tally.tried + offset, arenaStream[phase], [candidate, model], { train: false }, true));
                 await playBlock(jobs, scorers, poolWorkers, {
                   stopped: () => existsSync(stop),
                   save: games => {

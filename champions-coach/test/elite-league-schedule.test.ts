@@ -1,5 +1,5 @@
-﻿import { expect, test } from 'bun:test';
-import { arenaInterval, arenaRows, arenaStream, confirmationReason, historicalPool, trainingOpponent }
+import { expect, test } from 'bun:test';
+import { arenaInterval, arenaRows, arenaStream, confirmationReason, historicalPool, trainingMatch, trainingOpponent }
   from '../tools/elite-league-schedule';
 
 const archive = Array.from({ length: 24 }, (_, i) => ({ generation: i + 1, path: 'm' + (i + 1) }));
@@ -38,4 +38,14 @@ test('fixed screen stays cheap and confirmation uses fresh pairs and includes hi
   const missing = arenaInterval({ tried: 512, complete: 400, points: 200 }, 32, 6);
   expect(missing.low).toBeLessThan(0.5);
   expect(missing.high).toBeGreaterThan(0.5);
+});
+
+test('random training games keep the opponent slots and balance the model sides within each split', () => {
+  const games = Array.from({ length: 96 }, (_, id) => trainingMatch(id, 48));
+  for (const [held, count] of [[false, 36], [true, 12]] as const) {
+    for (const side of ['p1', 'p2']) {
+      expect(games.filter(game => game.held === held && game.candidateSide === side)).toHaveLength(count);
+    }
+  }
+  expect(games.slice(48).map(game => game.slot)).toEqual(games.slice(0, 48).map(game => game.slot));
 });
