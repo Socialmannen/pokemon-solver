@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { approvedArenaRows, arenaInterval, arenaRows, arenaStream, confirmationReason, historicalPool, progressBenchmark, trainingMatch, trainingOpponent }
+import { approvedArenaRows, arenaInterval, arenaRows, arenaStream, confirmationReason, historicalPool, progressBenchmark, shouldScreen, trainingMatch, trainingOpponent }
   from '../tools/elite-league-schedule';
 
 const archive = Array.from({ length: 24 }, (_, i) => ({ generation: i + 1, path: 'm' + (i + 1) }));
@@ -65,4 +65,10 @@ test('screen and confirmation sample approved nets and schedule 4.8 as a separat
   expect(confirm.every(row => !row.model.startsWith('exponent:'))).toBe(true);
   expect(progressBenchmark(19, 64)).toBeUndefined();
   expect(progressBenchmark(20, 64)).toMatchObject({ model: 'exponent:4.8', budget: 64 });
+});
+
+test('screening runs on multiples of five and keeps the separate ten-generation benchmark', () => {
+  const screened = Array.from({ length: 20 }, (_, i) => i + 1).filter(shouldScreen);
+  expect(screened).toEqual([5, 10, 15, 20]);
+  expect(screened.filter(generation => progressBenchmark(generation, 64))).toEqual([10, 20]);
 });

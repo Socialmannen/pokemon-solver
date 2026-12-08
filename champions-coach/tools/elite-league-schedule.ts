@@ -2,6 +2,11 @@ import { scramble } from './paired-match';
 
 export const exponents = ['exponent:1', 'exponent:4.8'] as const;
 export const improvement = 0.52;
+export const screeningCadence = 5;
+
+export function shouldScreen(generation: number) {
+  return generation % screeningCadence === 0;
+}
 export type Frozen = { generation: number; path: string };
 
 export function historicalPool(models: Frozen[], excluded: string[], generation: number, stream: number) {

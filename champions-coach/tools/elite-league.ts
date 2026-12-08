@@ -7,7 +7,7 @@ import { loadSmogonPriors, type SmogonSet } from '../src/smogon-priors';
 import { smogonTeamPool } from './league-team-pool';
 import { battleSeed, scramble } from './paired-match';
 import type { Game, Job, MatchMode, Position } from './elite-match-worker';
-import { approvedArenaRows, arenaInterval, arenaRows, arenaStream, confirmationReason, historicalPool, improvement, progressBenchmark, trainingMatch, trainingOpponent,
+import { approvedArenaRows, arenaInterval, arenaRows, arenaStream, confirmationReason, historicalPool, improvement, progressBenchmark, screeningCadence, shouldScreen, trainingMatch, trainingOpponent,
   type Arena, type ArenaRow, type Phase, type Tally } from './elite-league-schedule';
 
 type Request = { position: Position; resolve: (logits: number[]) => void; reject: (error: unknown) => void };
@@ -228,7 +228,7 @@ async function main() {
       }) : [];
     save(statePath, state);
     log('start', { generation: state.generation, workers, device: values.device, threads: values.threads, inferenceThreads: values['inference-threads'], batch: values.batch, searchNodes: 0,
-      arenaBlockPairs, arenaSavePairs });
+      arenaBlockPairs, arenaSavePairs, screeningCadence });
     for (let count = 0; count < limit && !state.plateau && !existsSync(stop); count++) {
       const generation = state.generation;
       const candidate = join(folder, 'model-' + generation + '.pt');
@@ -329,7 +329,7 @@ async function main() {
       const legacyPath = join(folder, 'arena-' + generation + '.json');
       const previousPath = join(folder, 'arena-v2-' + generation + '.json');
       const path = existsSync(previousPath) ? previousPath : join(folder, 'arena-v3-' + generation + '.json');
-      let phase: Phase;
+      let phase: Phase | 'training-only';
       let rows: ArenaRow[];
       let benchmark: ArenaRow | undefined;
       if (existsSync(legacyPath)) {
@@ -339,6 +339,9 @@ async function main() {
         const budget = arenaPairs + Math.floor(arenaPairs / 4) * (generation - 1);
         rows = arenaRows(state.best, arenaPairs).map((row, i) => ({ ...row, budget, tally: saved[i]! }));
         await playArena(rows, phase, () => save(legacyPath, rows.map(row => row.tally)));
+      } else if (!existsSync(path) && !shouldScreen(generation)) {
+        phase = 'training-only';
+        rows = [];
       } else {
         const arena: Arena = existsSync(path) ? read<Arena>(path) : {
           version: 3, phase: 'screen', rows: approvedArenaRows(bootstrap, state.best, approved, generation, arenaPairs, 'screen'),
@@ -374,13 +377,14 @@ async function main() {
       }
       if (rows.some(row => row.tally.tried < row.budget)) break;
       const bounds = rows.map(row => arenaInterval(row.tally, generation, rows.length));
-      const promoted = phase !== 'screen' && bounds[0]!.low > improvement &&
+      const confirmed = phase === 'confirm' || phase === 'legacy';
+      const promoted = confirmed && bounds[0]!.low > improvement &&
         (phase === 'legacy' || bounds.slice(1).every(bound => bound.high >= 0.45));
       if (promoted) {
         state.best = candidate;
         state.approved.push(generation);
       }
-      if (phase !== 'screen') {
+      if (confirmed) {
         state.weak = !promoted && rows[0]!.budget >= 256 && bounds[0]!.high < improvement ? state.weak + 1 : 0;
       }
       state.plateau = state.weak >= 4;
