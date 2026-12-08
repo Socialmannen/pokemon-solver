@@ -1,0 +1,41 @@
+﻿import { expect, test } from 'bun:test';
+import { arenaInterval, arenaRows, arenaStream, confirmationReason, historicalPool, trainingOpponent }
+  from '../tools/elite-league-schedule';
+
+const archive = Array.from({ length: 24 }, (_, i) => ({ generation: i + 1, path: 'm' + (i + 1) }));
+
+test('sampled historical models span different eras and do not duplicate active models', () => {
+  const chosen = historicalPool(archive, ['m23', 'm24'], 25, 771);
+  expect(historicalPool([...archive].reverse(), ['m23', 'm24'], 25, 771)).toEqual(chosen);
+  expect(chosen.map(model => Math.min(2, Math.floor((model.generation - 1) / 7)))).toEqual([0, 1, 2]);
+  expect(chosen.every(model => model.generation < 23)).toBe(true);
+  expect(historicalPool(archive.slice(0, 2), ['m2'], 3, 771)).toEqual([archive[0]!]);
+});
+
+test('older opponents get eight of 36 development pairs while validation stays separate', () => {
+  const history = archive.slice(0, 3);
+  const plans = Array.from({ length: 48 }, (_, id) => trainingOpponent(id, 'current', 'best', history));
+  const training = plans.filter((_, id) => id % 4 !== 1);
+  expect(plans.filter((_, id) => id % 4 === 1)).toEqual(Array(12).fill('best'));
+  expect(training.filter(name => history.some(model => model.path === name))).toHaveLength(8);
+  expect(training.filter(name => ['best', 'current'].includes(name))).toHaveLength(22);
+  expect(training.filter(name => name.startsWith('exponent:'))).toHaveLength(6);
+});
+
+test('fixed screen stays cheap and confirmation uses fresh pairs and includes history', () => {
+  const screen = arenaRows('best', 64);
+  expect(screen.map(row => row.budget)).toEqual([32, 32, 32]);
+  expect(confirmationReason(10, screen)).toBeUndefined();
+  screen.forEach(row => row.tally = { tried: 32, complete: 32, points: 15 });
+  expect(confirmationReason(31, screen)).toBeUndefined();
+  expect(confirmationReason(30, screen)).toBe('milestone');
+  screen[0]!.tally.points = 18;
+  expect(confirmationReason(31, screen)).toBe('promising');
+  const confirm = arenaRows('best', 64, true, archive.slice(0, 3));
+  expect(confirm.map(row => row.budget)).toEqual([512, 64, 64, 64, 64, 64]);
+  expect(confirm.every(row => row.tally.tried === 0)).toBe(true);
+  expect(new Set(Object.values(arenaStream)).size).toBe(3);
+  const missing = arenaInterval({ tried: 512, complete: 400, points: 200 }, 32, 6);
+  expect(missing.low).toBeLessThan(0.5);
+  expect(missing.high).toBeGreaterThan(0.5);
+});

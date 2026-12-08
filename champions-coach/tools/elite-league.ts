@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { PRNG } from 'pokemon-showdown';
@@ -7,9 +7,10 @@ import { loadSmogonPriors, type SmogonSet } from '../src/smogon-priors';
 import { smogonTeamPool } from './league-team-pool';
 import { battleSeed, scramble } from './paired-match';
 import type { Game, Job, Position } from './elite-match-worker';
+import { arenaInterval, arenaRows, arenaStream, confirmationReason, historicalPool, improvement, trainingOpponent,
+  type Arena, type ArenaRow, type Phase, type Tally } from './elite-league-schedule';
 
 type Request = { position: Position; resolve: (logits: number[]) => void; reject: (error: unknown) => void };
-type Tally = { tried: number; complete: number; points: number };
 type State = { generation: number; latest: string; best: string; signature: string; weak: number; plateau: boolean };
 
 async function* lines(source: ReadableStream<Uint8Array>) {
@@ -142,14 +143,6 @@ function save(path: string, value: unknown) {
   renameSync(temp, path);
 }
 
-function interval(tally: Tally, generation: number) {
-  const alpha = 0.05 / (3 * generation * (generation + 1));
-  const err = Math.sqrt(Math.log(2 / alpha) / (2 * tally.tried));
-  return { score: tally.complete ? tally.points / tally.complete : null,
-    low: Math.max(0, tally.points / tally.tried - err),
-    high: Math.min(1, (tally.points + tally.tried - tally.complete) / tally.tried + err), ...tally };
-}
-
 async function main() {
   const { values, positionals } = parseArgs({ args: Bun.argv.slice(2), allowPositionals: true, options: {
     python: { type: 'string', default: 'python' }, workers: { type: 'string', default: '8' },
@@ -194,6 +187,12 @@ async function main() {
       const generation = state.generation;
       const candidate = join(folder, 'model-' + generation + '.pt');
       const dataset = join(folder, 'positions-' + generation + '.jsonl');
+      const archive = readdirSync(folder).flatMap(name => {
+        const match = /^model-(\d+)\.pt$/.exec(name);
+        const previous = match ? Number(match[1]) : 0;
+        return previous > 0 && previous < generation ? [{ generation: previous, path: join(folder, name) }] : [];
+      });
+      const historicalTraining = historicalPool(archive, [state.latest, state.best], generation, 0x7ab41c79);
       const generate = (id: number, stream: number, models: Job['models'], train: boolean, held: boolean): Job => {
         const seed = scramble(scramble(445901, generation, stream), id, 0x5c1834ec);
         const rng = new PRNG(battleSeed(seed));
@@ -214,8 +213,7 @@ async function main() {
       if (!existsSync(dataset)) {
         const spawnJobs = Array.from({ length: trainPairs }, (_, id) => {
           const validation = id % 4 === 1;
-          const opponent = validation ? state.best :
-            id % 8 === 0 ? 'exponent:1' : id % 8 === 4 ? 'exponent:4.8' : id % 2 ? state.latest : state.best;
+          const opponent = trainingOpponent(id, state.latest, state.best, historicalTraining);
           return generate(id, 0x61c46852, [state.latest, opponent], true, validation);
         });
         const games = await withScorers(spawnJobs.flatMap(job => job.models),
@@ -233,7 +231,16 @@ async function main() {
         const meta = { schema: eliteSchema, buckets, scalars, tokenFields, selfPlay: true, generation, poolId };
         writeFileSync(dataset + '.partial', [meta, ...rows].map(row => JSON.stringify(row)).join('\n') + '\n');
         renameSync(dataset + '.partial', dataset);
-        log('self-play', { generation, ...partitions, pairs: games.length,
+        const opponents: Record<string, number> = {};
+        for (const job of spawnJobs) {
+          if (job.id % 4 === 1) continue;
+          const path = job.models[1];
+          const frozen = historicalTraining.find(model => model.path === path);
+          const label = path === state.latest ? 'latest' : path === state.best ? 'incumbent' :
+            frozen ? 'model-' + frozen.generation : path;
+          opponents[label] = (opponents[label] ?? 0) + 1;
+        }
+        log('self-play', { generation, ...partitions, pairs: games.length, opponents,
           capped: games.filter(pair => pair.some(game => game.score === null)).length });
       }
       if (existsSync(stop)) break;
@@ -244,39 +251,71 @@ async function main() {
         if (await child.exited !== 0) throw new Error('GPU fit failed');
       }
       log('checkpoint', { generation, candidate });
-      const references = [state.best, 'exponent:1', 'exponent:4.8'];
-      const budget = arenaPairs + Math.floor(arenaPairs / 4) * (generation - 1);
-      const arenaPath = join(folder, 'arena-' + generation + '.json');
-      const tallies = existsSync(arenaPath) ? read<Tally[]>(arenaPath) :
-        references.map((): Tally => ({ tried: 0, complete: 0, points: 0 }));
-      await withScorers([candidate, ...references], async scorers => {
-        for (const [index, reference] of references.entries()) {
-          const tally = tallies[index]!;
-          while (tally.tried < budget && !existsSync(stop)) {
-            const jobs = Array.from({ length: Math.min(workers * 4, budget - tally.tried) }, (_, offset) =>
-              generate(tally.tried + offset, 0x293d54c0, [candidate, reference], false, true));
-            const games = await play(jobs, catalog.opponentSets, scorers, workers);
-            for (const pair of games) {
-              tally.tried++;
-              if (pair.some(game => game.score === null)) continue;
-              tally.complete++;
-              tally.points += pair.reduce((total, game) => total + game.score!, 0) / 2;
+      const playArena = async (rows: ArenaRow[], phase: Phase, persist: () => void) => {
+        if (existsSync(stop) || rows.every(row => row.tally.tried >= row.budget)) return;
+        await withScorers([candidate, ...rows.map(row => row.model)], async scorers => {
+          for (const { model, label, budget, tally } of rows) {
+            while (tally.tried < budget && !existsSync(stop)) {
+              const jobs = Array.from({ length: Math.min(workers * 4, budget - tally.tried) }, (_, offset) =>
+                generate(tally.tried + offset, arenaStream[phase], [candidate, model], false, true));
+              const games = await play(jobs, catalog.opponentSets, scorers, workers);
+              for (const pair of games) {
+                tally.tried++;
+                if (pair.some(game => game.score === null)) continue;
+                tally.complete++;
+                tally.points += pair.reduce((total, game) => total + game.score!, 0) / 2;
+              }
+              persist();
+              log('arena', { generation, phase, reference: label, budget, ...arenaInterval(tally, generation, rows.length) });
             }
-            save(arenaPath, tallies);
-            log('arena', { generation, reference: index === 0 ? 'incumbent' : reference, budget, ...interval(tally, generation) });
+          }
+        });
+      };
+      const legacyPath = join(folder, 'arena-' + generation + '.json');
+      const path = join(folder, 'arena-v2-' + generation + '.json');
+      let phase: Phase;
+      let rows: ArenaRow[];
+      if (existsSync(legacyPath)) {
+        // Keep the original tally, match stream and budget for an in-flight legacy arena.
+        phase = 'legacy';
+        const saved = read<Tally[]>(legacyPath);
+        const budget = arenaPairs + Math.floor(arenaPairs / 4) * (generation - 1);
+        rows = arenaRows(state.best, arenaPairs).map((row, i) => ({ ...row, budget, tally: saved[i]! }));
+        await playArena(rows, phase, () => save(legacyPath, rows.map(row => row.tally)));
+      } else {
+        const arena: Arena = existsSync(path) ? read<Arena>(path) :
+          { phase: 'screen', rows: arenaRows(state.best, arenaPairs) };
+        if (arena.phase === 'screen') {
+          await playArena(arena.rows, 'screen', () => save(path, arena));
+          if (arena.rows.some(row => row.tally.tried < row.budget)) break;
+          const reason = confirmationReason(generation, arena.rows);
+          if (reason) {
+            const history = historicalPool(archive, [state.best], generation, 0x342187ad);
+            const confirmation: Arena = { phase: 'confirm', reason, rows: arenaRows(state.best, arenaPairs, true, history) };
+            save(join(folder, 'screen-' + generation + '.json'), arena);
+            save(path, confirmation);
+            Object.assign(arena, confirmation);
+            log('confirmation-start', { generation, reason,
+              references: arena.rows.map(row => ({ reference: row.label, budget: row.budget })) });
           }
         }
-      });
-      if (tallies.some(tally => tally.tried < budget)) break;
-      const bounds = tallies.map(tally => interval(tally, generation));
-      const promoted = bounds[0]!.low > 0.52;
+        if (arena.phase === 'confirm') await playArena(arena.rows, 'confirm', () => save(path, arena));
+        ({ phase, rows } = arena);
+      }
+      if (rows.some(row => row.tally.tried < row.budget)) break;
+      const bounds = rows.map(row => arenaInterval(row.tally, generation, rows.length));
+      const promoted = phase !== 'screen' && bounds[0]!.low > improvement &&
+        (phase === 'legacy' || bounds.slice(1).every(bound => bound.high >= 0.45));
       if (promoted) state.best = candidate;
-      state.weak = !promoted && budget >= 256 && bounds[0]!.high < 0.52 ? state.weak + 1 : 0;
+      if (phase !== 'screen') {
+        state.weak = !promoted && rows[0]!.budget >= 256 && bounds[0]!.high < improvement ? state.weak + 1 : 0;
+      }
       state.plateau = state.weak >= 4;
       state.latest = candidate;
       state.generation++;
       save(statePath, state);
-      log('generation-complete', { generation, promoted, plateau: state.plateau, next: state.generation, bounds });
+      log('generation-complete', { generation, phase, references: rows.map(row => row.label),
+        promoted, plateau: state.plateau, next: state.generation, bounds });
     }
   } catch (error) {
     log('failure', { message: error instanceof Error ? error.stack : String(error) });
