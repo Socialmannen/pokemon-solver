@@ -7,11 +7,11 @@ import { loadSmogonPriors, type SmogonSet } from '../src/smogon-priors';
 import { smogonTeamPool } from './league-team-pool';
 import { battleSeed, scramble } from './paired-match';
 import type { Game, Job, MatchMode, Position } from './elite-match-worker';
-import { arenaInterval, arenaRows, arenaStream, confirmationReason, historicalPool, improvement, trainingMatch, trainingOpponent,
+import { approvedArenaRows, arenaInterval, arenaRows, arenaStream, confirmationReason, historicalPool, improvement, progressBenchmark, trainingMatch, trainingOpponent,
   type Arena, type ArenaRow, type Phase, type Tally } from './elite-league-schedule';
 
 type Request = { position: Position; resolve: (logits: number[]) => void; reject: (error: unknown) => void };
-type State = { generation: number; latest: string; best: string; signature: string; weak: number; plateau: boolean };
+type State = { generation: number; latest: string; best: string; signature: string; weak: number; plateau: boolean; approved?: number[] };
 
 async function* lines(source: ReadableStream<Uint8Array>) {
   const reader = source.getReader();
@@ -218,6 +218,14 @@ async function main() {
     const state: State = existsSync(statePath) ? read<State>(statePath) :
       { generation: 1, latest: bootstrap, best: bootstrap, signature, weak: 0, plateau: false };
     if (signature !== state.signature) throw new Error('Run configuration changed');
+    state.approved ??= existsSync(join(folder, 'progress.jsonl'))
+      ? readFileSync(join(folder, 'progress.jsonl'), 'utf8').split('\n').flatMap(line => {
+        try {
+          const row = JSON.parse(line) as { event: string; generation: number; promoted?: boolean };
+          return row.event === 'generation-complete' && row.promoted && Number.isSafeInteger(row.generation)
+            ? [row.generation] : [];
+        } catch { return []; }
+      }) : [];
     save(statePath, state);
     log('start', { generation: state.generation, workers, device: values.device, threads: values.threads, inferenceThreads: values['inference-threads'], batch: values.batch, searchNodes: 0,
       arenaBlockPairs, arenaSavePairs });
@@ -231,8 +239,10 @@ async function main() {
         return previous > 0 && previous < generation ? [{ generation: previous, path: join(folder, name) }] : [];
       });
       const historicalTraining = historicalPool(archive, [state.latest, state.best], generation, 0x7ab41c79);
-      const generate = (id: number, stream: number, models: Job['models'], mode: MatchMode, held: boolean): Job => {
-        const seed = scramble(scramble(445901, generation, stream), id, 0x5c1834ec);
+      const approved = archive.filter(model => state.approved!.includes(model.generation));
+      const generate = (id: number, stream: number, models: Job['models'], mode: MatchMode, held: boolean,
+        seedGeneration = generation): Job => {
+        const seed = scramble(scramble(445901, seedGeneration, stream), id, 0x5c1834ec);
         const rng = new PRNG(battleSeed(seed));
         return { id, seed, models, ...mode, teams: [pool.drawTeam(rng, base => holdout(base) === held),
           pool.drawTeam(rng, base => holdout(base) === held)] };
@@ -298,7 +308,7 @@ async function main() {
             for (const { model, label, budget, tally } of rows) {
               while (tally.tried < budget && !existsSync(stop)) {
                 const jobs = Array.from({ length: Math.min(arenaBlockPairs, budget - tally.tried) }, (_, offset) =>
-                  generate(tally.tried + offset, arenaStream[phase], [candidate, model], { train: false }, true));
+                  generate(tally.tried + offset, arenaStream[phase], [candidate, model], { train: false }, true, phase === 'benchmark' ? 0 : generation));
                 await playBlock(jobs, scorers, poolWorkers, {
                   stopped: () => existsSync(stop),
                   save: games => {
@@ -317,9 +327,11 @@ async function main() {
           }));
       };
       const legacyPath = join(folder, 'arena-' + generation + '.json');
-      const path = join(folder, 'arena-v2-' + generation + '.json');
+      const previousPath = join(folder, 'arena-v2-' + generation + '.json');
+      const path = existsSync(previousPath) ? previousPath : join(folder, 'arena-v3-' + generation + '.json');
       let phase: Phase;
       let rows: ArenaRow[];
+      let benchmark: ArenaRow | undefined;
       if (existsSync(legacyPath)) {
         // Keep the original tally, match stream and budget for an in-flight legacy arena.
         phase = 'legacy';
@@ -328,15 +340,22 @@ async function main() {
         rows = arenaRows(state.best, arenaPairs).map((row, i) => ({ ...row, budget, tally: saved[i]! }));
         await playArena(rows, phase, () => save(legacyPath, rows.map(row => row.tally)));
       } else {
-        const arena: Arena = existsSync(path) ? read<Arena>(path) :
-          { phase: 'screen', rows: arenaRows(state.best, arenaPairs) };
+        const arena: Arena = existsSync(path) ? read<Arena>(path) : {
+          version: 3, phase: 'screen', rows: approvedArenaRows(bootstrap, state.best, approved, generation, arenaPairs, 'screen'),
+        };
+        if (!existsSync(path)) {
+          save(path, arena);
+          log('screen-start', { generation, references: arena.rows.map(row => ({ reference: row.label, budget: row.budget })) });
+        }
         if (arena.phase === 'screen') {
           await playArena(arena.rows, 'screen', () => save(path, arena));
           if (arena.rows.some(row => row.tally.tried < row.budget)) break;
-          const reason = confirmationReason(generation, arena.rows);
+          const reason = confirmationReason(generation, arena.rows, arena.version === 3);
           if (reason) {
-            const history = historicalPool(archive, [state.best], generation, 0x342187ad);
-            const confirmation: Arena = { phase: 'confirm', reason, rows: arenaRows(state.best, arenaPairs, true, history) };
+            const confirmation: Arena = { phase: 'confirm', reason, version: arena.version,
+              rows: arena.version === 3 ? approvedArenaRows(bootstrap, state.best, approved, generation, arenaPairs, 'confirm')
+                : arenaRows(state.best, arenaPairs, true, historicalPool(archive, [state.best], generation, 0x342187ad)),
+              benchmark: arena.version === 3 ? progressBenchmark(generation, arenaPairs) : undefined };
             save(join(folder, 'screen-' + generation + '.json'), arena);
             save(path, confirmation);
             Object.assign(arena, confirmation);
@@ -345,13 +364,22 @@ async function main() {
           }
         }
         if (arena.phase === 'confirm') await playArena(arena.rows, 'confirm', () => save(path, arena));
-        ({ phase, rows } = arena);
+        ({ phase, rows, benchmark } = arena);
+        if (benchmark && rows.every(row => row.tally.tried >= row.budget) && benchmark.tally.tried < benchmark.budget) {
+          if (existsSync(stop)) break;
+          log('benchmark-start', { generation, references: [{ reference: benchmark.label, budget: benchmark.budget }] });
+          await playArena([benchmark], 'benchmark', () => save(path, arena));
+          if (benchmark.tally.tried < benchmark.budget) break;
+        }
       }
       if (rows.some(row => row.tally.tried < row.budget)) break;
       const bounds = rows.map(row => arenaInterval(row.tally, generation, rows.length));
       const promoted = phase !== 'screen' && bounds[0]!.low > improvement &&
         (phase === 'legacy' || bounds.slice(1).every(bound => bound.high >= 0.45));
-      if (promoted) state.best = candidate;
+      if (promoted) {
+        state.best = candidate;
+        state.approved.push(generation);
+      }
       if (phase !== 'screen') {
         state.weak = !promoted && rows[0]!.budget >= 256 && bounds[0]!.high < improvement ? state.weak + 1 : 0;
       }
@@ -360,7 +388,8 @@ async function main() {
       state.generation++;
       save(statePath, state);
       log('generation-complete', { generation, phase, references: rows.map(row => row.label),
-        promoted, plateau: state.plateau, next: state.generation, bounds });
+        promoted, plateau: state.plateau, next: state.generation, bounds,
+        benchmark: benchmark ? arenaInterval(benchmark.tally, generation, 1) : undefined });
     }
   } catch (error) {
     log('failure', { message: error instanceof Error ? error.stack : String(error) });

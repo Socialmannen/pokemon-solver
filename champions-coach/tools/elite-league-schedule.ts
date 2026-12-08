@@ -34,11 +34,13 @@ export function trainingOpponent(id: number, latest: string, best: string, histo
 }
 
 export type Tally = { tried: number; complete: number; points: number };
-export type Phase = 'legacy' | 'screen' | 'confirm';
+export type Phase = 'legacy' | 'screen' | 'confirm' | 'benchmark';
 export type ArenaRow = { model: string; label: string; budget: number; tally: Tally };
 export type Arena = {
   phase: 'screen' | 'confirm';
   rows: ArenaRow[];
+  version?: 3;
+  benchmark?: ArenaRow;
   reason?: 'milestone' | 'promising';
 };
 
@@ -46,6 +48,7 @@ export const arenaStream: Record<Phase, number> = {
   legacy: 0x293d54c0,
   screen: 0x2510849c,
   confirm: 0x73c1eb54,
+  benchmark: 0x428e14b3,
 };
 
 export function arenaRows(best: string, base: number, confirm = false, history: Frozen[] = []): ArenaRow[] {
@@ -56,9 +59,35 @@ export function arenaRows(best: string, base: number, confirm = false, history: 
   ].map(row => ({ ...row, tally: { tried: 0, complete: 0, points: 0 } }));
 }
 
-export function confirmationReason(generation: number, screen: ArenaRow[]): Arena['reason'] {
+export function approvedArenaRows(initial: string, best: string, approved: Frozen[], generation: number,
+  base: number, phase: 'screen' | 'confirm'): ArenaRow[] {
+  const pool = [{ generation: 0, path: initial }, ...approved];
+  if (!pool.some(model => model.path === best)) pool.push({ generation: -1, path: best });
+  const distinct = [...new Map(pool.map(model => [model.path, model])).values()];
+  const sampled = historicalPool(distinct, phase === 'confirm' ? [best] : [], generation,
+    phase === 'screen' ? 0x346ab95a : 0x90d58d82);
+  const rows = sampled.map(model => ({
+    model: model.path, label: model.path === best ? 'incumbent' : model.generation === 0 ? 'initial' : 'model-' + model.generation,
+    budget: phase === 'screen' ? Math.min(base, 32) : base,
+  }));
+  if (phase === 'confirm') rows.unshift({ model: best, label: 'incumbent', budget: base * 8 });
+  return rows.map(row => ({ ...row, tally: { tried: 0, complete: 0, points: 0 } }));
+}
+
+export function progressBenchmark(generation: number, base: number): ArenaRow | undefined {
+  if (generation % 10 === 0) {
+    return { model: exponents[1], label: exponents[1], budget: base, tally: { tried: 0, complete: 0, points: 0 } };
+  }
+}
+
+
+export function confirmationReason(generation: number, screen: ArenaRow[], approvedOnly = false): Arena['reason'] {
   if (screen.some(({ tally, budget }) => tally.tried < budget)) return;
   if (generation % 10 === 0) return 'milestone';
+  if (approvedOnly) {
+    const score = screen.reduce((sum, row) => sum + row.tally.points / row.budget, 0) / screen.length;
+    return score >= 0.55 ? 'promising' : undefined;
+  }
   if (screen[0]!.tally.points / screen[0]!.budget >= 0.55 &&
       screen.slice(1).every(({ tally, budget }) => tally.points / budget >= 0.40)) return 'promising';
 }

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { arenaInterval, arenaRows, arenaStream, confirmationReason, historicalPool, trainingMatch, trainingOpponent }
+import { approvedArenaRows, arenaInterval, arenaRows, arenaStream, confirmationReason, historicalPool, progressBenchmark, trainingMatch, trainingOpponent }
   from '../tools/elite-league-schedule';
 
 const archive = Array.from({ length: 24 }, (_, i) => ({ generation: i + 1, path: 'm' + (i + 1) }));
@@ -34,7 +34,7 @@ test('fixed screen stays cheap and confirmation uses fresh pairs and includes hi
   const confirm = arenaRows('best', 64, true, archive.slice(0, 3));
   expect(confirm.map(row => row.budget)).toEqual([512, 64, 64, 64, 64, 64]);
   expect(confirm.every(row => row.tally.tried === 0)).toBe(true);
-  expect(new Set(Object.values(arenaStream)).size).toBe(3);
+  expect(new Set(Object.values(arenaStream)).size).toBe(4);
   const missing = arenaInterval({ tried: 512, complete: 400, points: 200 }, 32, 6);
   expect(missing.low).toBeLessThan(0.5);
   expect(missing.high).toBeGreaterThan(0.5);
@@ -48,4 +48,21 @@ test('random training games keep the opponent slots and balance the model sides 
     }
   }
   expect(games.slice(48).map(game => game.slot)).toEqual(games.slice(0, 48).map(game => game.slot));
+});
+
+test('screen and confirmation sample approved nets and schedule 4.8 as a separate milestone measurement', () => {
+  const prior = archive.slice(10, 15);
+  const screen = approvedArenaRows('bootstrap', 'm15', prior, 19, 64, 'screen');
+  expect(screen).toEqual(approvedArenaRows('bootstrap', 'm15', [...prior].reverse(), 19, 64, 'screen'));
+  expect(screen).toHaveLength(3);
+  expect(new Set(screen.map(row => row.model)).size).toBe(3);
+  expect(screen.every(row => row.budget === 32 && ['bootstrap', ...prior.map(model => model.path)].includes(row.model))).toBe(true);
+  for (const row of screen) row.tally = { tried: 32, complete: 32, points: 18 };
+  expect(confirmationReason(19, screen, true)).toBe('promising');
+  const confirm = approvedArenaRows('bootstrap', 'm15', prior, 19, 64, 'confirm');
+  expect(confirm[0]).toMatchObject({ model: 'm15', label: 'incumbent', budget: 512 });
+  expect(confirm.slice(1).every(row => row.budget === 64 && row.model !== 'm15')).toBe(true);
+  expect(confirm.every(row => !row.model.startsWith('exponent:'))).toBe(true);
+  expect(progressBenchmark(19, 64)).toBeUndefined();
+  expect(progressBenchmark(20, 64)).toMatchObject({ model: 'exponent:4.8', budget: 64 });
 });
